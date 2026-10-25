@@ -77,14 +77,21 @@
         <button type="button" class="btn small ghost" id="whole-track">整首</button>
       </div>
     </div>
-    <canvas id="wave-all" class="wave wave-all"></canvas>
-    <canvas id="wave-zoom" class="wave wave-zoom"></canvas>
+    <canvas id="wave" class="wave"></canvas>
+    <p class="track-tip">滾輪縮放 · 拖曳左右移動 · <b>雙擊</b>設播放起點 · 在上方小節尺拖曳＝選格子範圍，拖亮邊調頭尾</p>
     <div class="track-foot">
-      <p class="track-tip">上面：拖過幾個小節＝格子範圍，拖亮邊可調頭尾。點一下＝從那裡開始播。<br>下面：範圍放大，點一下選起點。</p>
+      <div class="view-tools">
+        <span class="label">對齊</span>
+        <div id="snap" class="seg small"></div>
+        <button type="button" class="btn small" id="zoom-out" title="縮小">−</button>
+        <button type="button" class="btn small" id="zoom-in" title="放大">＋</button>
+        <button type="button" class="btn small ghost" id="view-range">看範圍</button>
+        <button type="button" class="btn small ghost" id="view-all">看整首</button>
+      </div>
       <div class="shift">
-        <span class="label">beat 對齊</span>
+        <span class="label">beat 位移</span>
         <button type="button" class="btn small" data-shift="-1" title="beat 提早 1/4 拍">−¼</button>
-        <span id="offset" class="offset-val">對齊</span>
+        <span id="offset" class="offset-val">0</span>
         <button type="button" class="btn small" data-shift="1" title="beat 延後 1/4 拍">+¼</button>
         <button type="button" class="btn small ghost" id="shift-reset">歸零</button>
       </div>

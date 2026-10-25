@@ -4,7 +4,7 @@ import {
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
-import { WaveView } from './wave.js';
+import { WaveView, SNAPS } from './wave.js';
 import { Grid, Editor } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 
@@ -14,13 +14,12 @@ let song = loadSong() || newSong({ bpm: 90, bars: 8 });
 const transport = new Transport();
 const water = new Water($('#water'), $('#grid'));
 
-const wave = new WaveView($('#wave-all'), $('#wave-zoom'), {
+const wave = new WaveView($('#wave'), {
   onRange: (a, b) => {
     song = setRange(song, a, b);
     if (song.beats.length / BEATS_PER_BAR !== b - a + 1) {
       toast(`有詞的小節不會被切掉，格子保留到第 ${song.startBar + song.beats.length / BEATS_PER_BAR} 小節`);
     }
-    if (song.cue !== null && !inGrid(song.cue)) song.cue = null;
     closeEditor();
     syncControls();
     changed();
@@ -65,13 +64,13 @@ const editor = new Editor($('#editor'), {
 
 const gridToTrack = (i) => song.startBar * BEATS_PER_BAR + i;
 const trackToGrid = (b) => b - song.startBar * BEATS_PER_BAR;
-const inGrid = (b) => trackToGrid(b) >= 0 && trackToGrid(b) < song.beats.length;
+const inGrid = (b) => Math.floor(trackToGrid(b)) >= 0 && Math.floor(trackToGrid(b)) < song.beats.length;
 const cueBeat = () => (song.cue === null ? gridToTrack(0) : song.cue);
 
 function setCue(trackBeat) {
   song.cue = Math.max(0, trackBeat);
   const i = trackToGrid(song.cue);
-  grid.setCue(inGrid(song.cue) ? i : null);
+  grid.setCue(inGrid(song.cue) ? Math.floor(i) : null);
   wave.setCue(beatStart(song, i));
   saveSong(song);
   updatePlayLabel();
@@ -96,7 +95,7 @@ document.addEventListener('pointerdown', (e) => {
 
 function renderGrid() {
   grid.render(song);
-  grid.setCue(inGrid(cueBeat()) ? trackToGrid(cueBeat()) : null);
+  grid.setCue(inGrid(cueBeat()) ? Math.floor(trackToGrid(cueBeat())) : null);
   requestAnimationFrame(() => water.measure());
 }
 
@@ -114,7 +113,7 @@ function syncControls() {
   for (const b of document.querySelectorAll('#rows button')) b.classList.toggle('on', Number(b.dataset.n) === song.beatsPerRow);
   const sixteenth = secPerBeat(song) / 4;
   const shift = Math.round(song.offset / sixteenth);
-  $('#offset').textContent = shift === 0 ? '對齊' : `${shift > 0 ? '+' : '−'}${fraction(Math.abs(shift))} 拍`;
+  $('#offset').textContent = shift === 0 ? '0' : `${shift > 0 ? '+' : '−'}${fraction(Math.abs(shift))} 拍`;
   const bars = song.beats.length / BEATS_PER_BAR;
   $('#bars-count').textContent = `${bars} 小節`;
   $('#range').textContent = `第 ${song.startBar + 1}–${song.startBar + bars} 小節`;
@@ -189,6 +188,23 @@ $('#shift-reset').addEventListener('click', () => {
   changed(false);
   if (transport.playing) play();
 });
+for (const s of SNAPS) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = s.label;
+  b.dataset.snap = s.key;
+  b.classList.toggle('on', s.key === wave.snap);
+  b.addEventListener('click', () => {
+    wave.snap = s.key;
+    for (const x of document.querySelectorAll('#snap button')) x.classList.toggle('on', x === b);
+  });
+  $('#snap').append(b);
+}
+$('#view-all').addEventListener('click', () => wave.fitAll());
+$('#view-range').addEventListener('click', () => wave.fitRange());
+$('#zoom-in').addEventListener('click', () => wave.zoom(1 / 1.6));
+$('#zoom-out').addEventListener('click', () => wave.zoom(1.6));
+
 $('#whole-track').addEventListener('click', () => {
   if (!transport.buffer) return;
   const total = trackBars(song, transport.buffer.duration);
@@ -260,7 +276,8 @@ let lastRow = -1;
 
 function updatePlayLabel() {
   const b = cueBeat();
-  $('#play-from').textContent = `第 ${Math.floor(b / BEATS_PER_BAR) + 1} 小節 · 第 ${(b % BEATS_PER_BAR) + 1} 拍`;
+  const inBar = Math.round(((b % BEATS_PER_BAR) + 1) * 100) / 100;
+  $('#play-from').textContent = `第 ${Math.floor(b / BEATS_PER_BAR) + 1} 小節 · 第 ${inBar} 拍`;
 }
 
 function play() {

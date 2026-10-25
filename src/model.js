@@ -19,7 +19,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     bpm,
     offset: 0,          // fine shift of the whole beat track, seconds (shown to the writer in beats)
     startBar: 0,        // bar of the beat track where the grid's first bar lands
-    cue: null,          // track beat where playback starts (null = start of the grid)
+    cue: null,          // track beat (from bar 1, may be fractional) where playback starts; null = grid start
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -239,7 +239,7 @@ export function normalizeSong(obj) {
     bpm: bpm >= 20 && bpm <= 400 ? bpm : base.bpm,
     offset: Number.isFinite(Number(obj.offset)) ? Number(obj.offset) : 0,
     startBar: Number.isInteger(obj.startBar) && obj.startBar >= 0 ? obj.startBar : 0,
-    cue: Number.isInteger(obj.cue) && obj.cue >= 0 ? obj.cue : null,
+    cue: Number.isFinite(obj.cue) && obj.cue >= 0 ? obj.cue : null,
     beatsPerRow: ROW_CHOICES.includes(obj.beatsPerRow) ? obj.beatsPerRow : base.beatsPerRow,
     beats: Array.isArray(obj.beats) ? obj.beats.map(cleanBeat) : base.beats,
   };

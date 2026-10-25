@@ -22,7 +22,8 @@
   --wave-bar: rgba(98, 227, 204, 0.45);
   --wave-beat: rgba(255, 255, 255, 0.10);
   --wave-sel: rgba(170, 240, 228, 0.85);
-  --sel: rgba(98, 227, 204, 0.12);
+  --sel: rgba(98, 227, 204, 0.10);
+  --ruler: rgba(255, 255, 255, 0.035);
 
   --radius: 14px;
   --cell-h: 64px;
@@ -234,17 +235,21 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 .offset-val { font-family: var(--mono); font-size: 13px; color: var(--muted); min-width: 52px; text-align: center; }
 .wave {
   width: 100%;
+  height: 150px;
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.28);
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
+  cursor: grab;
   touch-action: none;
+  overscroll-behavior: contain;
 }
-.wave-all { height: 64px; }
-.wave-zoom { height: 84px; }
+.wave.grabbing { cursor: grabbing !important; }
+.view-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg.small button { min-width: 0; padding: 4px 10px; font-size: 13px; font-family: var(--font); }
 .track:not(.loaded) .wave, .track:not(.loaded) .track-foot, .track:not(.loaded) .range-info { opacity: 0.35; pointer-events: none; }
 .track-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .track-tip { margin: 0; color: var(--faint); font-size: 12px; }
+.track-tip b { color: var(--muted); font-weight: 500; }
 
 /* ---------- grid ---------- */
 
