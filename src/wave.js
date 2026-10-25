@@ -151,8 +151,9 @@ export class WaveView {
       }
       c.setPointerCapture(e.pointerId);
       const top = e.clientY - c.getBoundingClientRect().top;
-      // grab the start line, or click the ruler to put it there
-      if (this.nearCue(e.clientX) || top < RULER) {
+      // the ruler holds the start line: click to put it there, drag to move it.
+      // Below the ruler the line never gets in the way of double-clicks.
+      if (top < RULER) {
         mode = 'cue';
         this.cue = this.song.offset + beatAt(e.clientX) * secPerBeat(this.song);
         c.classList.add('dragging');
@@ -179,7 +180,7 @@ export class WaveView {
       if (!ready()) return;
       if (!mode) {
         const top = e.clientY - c.getBoundingClientRect().top;
-        c.style.cursor = this.flagAt(e) ? 'pointer' : this.nearCue(e.clientX) ? 'ew-resize' : top < RULER ? 'pointer' : '';
+        c.style.cursor = this.flagAt(e) ? 'pointer' : top < RULER ? (this.nearCue(e.clientX) ? 'ew-resize' : 'pointer') : '';
         return;
       }
       if (mode === 'cue') {

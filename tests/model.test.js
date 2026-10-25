@@ -5,7 +5,7 @@ import {
   beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, trackBars, withBars, setRange,
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
-  addMarker, renameMarker, removeMarker, markersInBars,
+  addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -162,4 +162,35 @@ test('section labels stay sorted, rename, remove, and map to bars', () => {
   song = removeMarker(song, 0);
   assert.equal(song.markers.length, 1);
   assert.equal(normalizeSong({ ...song, markers: [{ beat: -1, name: 'x' }, { beat: 4, name: 'ok' }] }).markers.length, 1);
+});
+
+test('a pasted draft splits into sections and bars', () => {
+  const secs = parseDraft('Hook:\n Uh   今年\n路要往哪裡走 誰知\n\nV2:\n嗯 走吧\n阿伯ㄟˇ店(台語）\nHook*2\nUh');
+  assert.deepEqual(secs.map((x) => [x.name, x.bars.length]), [['Hook', 2], ['V2', 2], ['Hook', 1]]);
+  assert.equal(secs[1].bars[1], '阿伯ㄟˇ店');
+  const rep = parseDraft('Hook:\nWhere you from ？\nDo you know\n*2\nPost Chorus:\nWhy not?');
+  assert.deepEqual(rep.map((x) => x.bars.length), [4, 1]);
+});
+
+test('spaces in a bar line become rests', () => {
+  const t = (s) => barTokens(s).map((x) => (x ? x.t : '_')).join(' ');
+  assert.equal(t(' Uh   今年'), '_ Uh _ _ 今 年');
+  assert.equal(t('再  慢  一 點'), '再 _ 慢 _ 一 點');
+  assert.equal(t('Gonna Oh'), 'Gonna Oh');
+});
+
+test('a bar line spreads over four beats', () => {
+  const b = barBeats('路要往哪裡走 誰知');
+  assert.deepEqual(b.map((x) => x.slots.length), [2, 2, 2, 2]);
+  assert.equal(barBeats('').length, 4);
+  assert.deepEqual(barBeats('過 跟誰').map((x) => x.slots.length), [1, 1, 1, 1]);
+});
+
+test('importing a draft fills bars and adds labels', () => {
+  const song = newSong({ bars: 4 });
+  const r = importDraft(song, 'Hook:\n今年\n算了\nV2:\n走吧', 2);
+  assert.equal(r.to, 4);
+  assert.equal(r.song.beats.length, 20);
+  assert.equal(r.song.beats[8].slots[0].t, '今');
+  assert.deepEqual(r.song.markers.map((m) => [m.beat, m.name]), [[8, 'Hook'], [16, 'V2']]);
 });

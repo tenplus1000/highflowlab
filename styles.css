@@ -564,6 +564,56 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 .chip:disabled { opacity: 0.3; cursor: not-allowed; }
 .ed-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; line-height: 1.8; }
 
+/* ---------- paste dialog ---------- */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 10, 13, 0.6);
+  backdrop-filter: blur(6px);
+}
+.modal[hidden] { display: none; }
+.modal-card {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--panel-hi), var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 30px 60px -20px rgba(0, 0, 0, 0.9);
+  animation: rise 0.16s ease-out;
+}
+.modal-card h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; }
+.modal-tip { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.modal-tip code { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+#paste-text {
+  width: 100%;
+  height: 320px;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+  font: 15px/1.7 var(--font);
+  white-space: pre;
+  outline: none;
+}
+#paste-text:focus { box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 2px var(--accent); }
+.modal-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.modal-row .stepper input { width: 70px; font-size: 18px; }
+.paste-sum { color: var(--accent); font-size: 13px; margin-left: auto; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.btn.primary {
+  color: var(--accent-ink);
+  background: linear-gradient(180deg, #7aefd9, var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 var(--edge) 0 #2a9483, 0 calc(var(--edge) + 4px) 10px -4px rgba(0, 0, 0, 0.6);
+}
+
 /* ---------- toast ---------- */
 
 .toast {

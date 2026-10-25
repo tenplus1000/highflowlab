@@ -337,6 +337,77 @@ export function toFourBeatDraft(song) {
   return parts.join('\n\n');
 }
 
+// ---------- pasting a four-beat draft ----------
+//
+// One line is one bar. Section headers ("Hook:", "V2:", "Verse1:") become labels;
+// a line that is only "*2" repeats the section above it. Text in brackets is a note, not sung.
+// Inside a bar: leading spaces are rests, and every space beyond the first between two
+// syllables is a rest. Where each syllable falls inside the bar is not in the text, so the
+// syllables are spread evenly over the four beats as a first guess.
+
+const HEADER = /^(?:intro|outro|hook|verse|v\d|pre-?hook|post[ -]?chorus|chorus|bridge|前奏|主歌|副歌|間奏|尾奏|橋段)[\w\s*-]*[:：]?$|^[^\s].{0,24}[:：]$/i;
+
+export function parseDraft(text) {
+  const sections = [];
+  let cur = null;
+  for (const raw of String(text).replace(/\r/g, '').split('\n')) {
+    const line = raw.replace(/[（(][^)）]*[)）]/g, '').replace(/\s+$/, '');
+    if (!line.trim()) continue;
+    const t = line.trim();
+    const rep = t.match(/^\*\s*(\d+)$/);
+    if (rep && cur) {
+      const once = cur.bars.slice(cur.start ?? 0);
+      for (let k = 1; k < Number(rep[1]); k++) cur.bars.push(...once);
+      continue;
+    }
+    if (HEADER.test(t) && !/[\u3400-\u9fff].*\s.*[\u3400-\u9fff]/.test(t.replace(/[:：]$/, ''))) {
+      cur = { name: t.replace(/[:：]$/, '').replace(/\*\s*\d+$/, '').trim(), bars: [] };
+      sections.push(cur);
+      continue;
+    }
+    if (!cur) { cur = { name: '', bars: [] }; sections.push(cur); }
+    cur.bars.push(line);
+  }
+  return sections.filter((x) => x.bars.length);
+}
+
+export function barTokens(line) {
+  const lead = (line.match(/^ +/) || [''])[0].length;
+  const body = line.slice(lead).replace(/ {2,}/g, (sp) => ` ${'_'.repeat(sp.length - 1)} `);
+  return tokenize('_'.repeat(lead) + ' ' + body);
+}
+
+export function barBeats(line) {
+  const toks = barTokens(line);
+  const k = toks.length;
+  const beats = [];
+  for (let i = 0; i < BEATS_PER_BAR; i++) {
+    const a = Math.round((i * k) / BEATS_PER_BAR);
+    const b = Math.round(((i + 1) * k) / BEATS_PER_BAR);
+    const slots = toks.slice(a, b);
+    beats.push({ slots: slots.length ? slots : [null] });
+  }
+  return beats;
+}
+
+// Fill the grid from grid bar `startBar`; labels go on each section's first bar.
+export function importDraft(song, text, startBar) {
+  const sections = parseDraft(text);
+  const total = sections.reduce((n, x) => n + x.bars.length, 0);
+  let out = withBars(song, Math.max(song.beats.length / BEATS_PER_BAR, startBar + total));
+  out = { ...out, beats: out.beats.slice() };
+  let bar = startBar;
+  const lead = (out.startBar || 0) * BEATS_PER_BAR;
+  for (const sec of sections) {
+    if (sec.name) out = addMarker(out, lead + bar * BEATS_PER_BAR, sec.name);
+    for (const line of sec.bars) {
+      barBeats(line).forEach((beat, k) => { out.beats[bar * BEATS_PER_BAR + k] = beat; });
+      bar++;
+    }
+  }
+  return { song: out, from: startBar, to: bar - 1, bars: total };
+}
+
 // ---------- load / validate ----------
 
 export function normalizeSong(obj) {

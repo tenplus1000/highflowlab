@@ -1,7 +1,7 @@
 import {
   newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
-  addMarker, renameMarker, removeMarker, MARKER_PRESETS,
+  addMarker, renameMarker, removeMarker, MARKER_PRESETS, parseDraft, importDraft, segments,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -430,6 +430,56 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     transport.playing ? stop() : play();
   }
+});
+
+// ---------- paste a draft ----------
+
+const pasteBox = $('#paste');
+const pasteText = $('#paste-text');
+const pasteBar = $('#paste-bar');
+
+function pasteStart() { return Math.max(1, Math.round(Number(pasteBar.value) || 1)); }
+
+function pasteSummary() {
+  const secs = parseDraft(pasteText.value);
+  const n = secs.reduce((k, x) => k + x.bars.length, 0);
+  const from = pasteStart();
+  const words = secs.filter((x) => x.name).map((x) => x.name);
+  $('#paste-sum').textContent = n
+    ? `${n} 小節 → 第 ${from}–${from + n - 1} 小節${words.length ? `，段落：${words.join('、')}` : ''}`
+    : '';
+}
+
+$('#paste-open').addEventListener('click', () => {
+  closeEditor();
+  // default: the start point's bar, or the first bar after a part without vocals at the top
+  let bar = Math.floor(trackToGrid(cueBeat()) / BEATS_PER_BAR);
+  const first = segments(song).find((x) => x.type === 'words');
+  if (song.cue === null && first) bar = first.from;
+  pasteBar.value = String(Math.max(0, bar) + 1);
+  pasteBox.hidden = false;
+  pasteSummary();
+  pasteText.focus();
+});
+pasteText.addEventListener('input', pasteSummary);
+pasteBar.addEventListener('input', pasteSummary);
+$('#paste-bar-down').addEventListener('click', () => { pasteBar.value = String(Math.max(1, pasteStart() - 1)); pasteSummary(); });
+$('#paste-bar-up').addEventListener('click', () => { pasteBar.value = String(pasteStart() + 1); pasteSummary(); });
+$('#paste-cancel').addEventListener('click', () => { pasteBox.hidden = true; });
+pasteBox.addEventListener('pointerdown', (e) => { if (e.target === pasteBox) pasteBox.hidden = true; });
+$('#paste-go').addEventListener('click', () => {
+  if (!parseDraft(pasteText.value).length) { toast('沒有讀到歌詞'); return; }
+  const r = importDraft(song, pasteText.value, pasteStart() - 1);
+  song = r.song;
+  pasteBox.hidden = true;
+  syncControls();
+  changed();
+  setCue(gridToTrack(r.from * BEATS_PER_BAR));
+  toast(`填入 ${r.bars} 小節（第 ${r.from + 1}–${r.to + 1} 小節）`);
+  grid.cellEl(r.from * BEATS_PER_BAR)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !pasteBox.hidden) pasteBox.hidden = true;
 });
 
 // ---------- save / load files ----------

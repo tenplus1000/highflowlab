@@ -74,7 +74,7 @@
       </div>
     </div>
     <canvas id="wave" class="wave"></canvas>
-    <p class="track-tip">黃線＝播放起點，可以直接拖 · <b>點上方小節尺</b>把黃線放到那裡（點最左邊＝檔頭）· 滾輪縮放 · 拖曳左右移動 · <b>雙擊後按住拖曳</b>選一段</p>
+    <p class="track-tip">黃線＝播放起點 · <b>點或拖上方小節尺</b>移動黃線（點最左邊＝檔頭）· 滾輪縮放 · 拖曳左右移動 · <b>雙擊後按住拖曳</b>選一段</p>
     <div class="sel-bar">
       <span id="sel-info" class="sel-info"></span>
       <button type="button" class="btn small" id="marker-add" title="在起點（或選取的開頭）加一個段落標籤">＋ 段落標籤</button>
@@ -104,6 +104,7 @@
 <main id="grid" class="grid" aria-label="格子"></main>
 
 <div class="grid-foot">
+  <button type="button" class="btn" id="paste-open">貼上歌詞</button>
   <span id="bars-count" class="label"></span>
   <button type="button" class="btn" id="add-bars">＋ 4 小節</button>
 </div>
@@ -133,6 +134,28 @@
   <div class="mk-actions">
     <button type="button" class="btn small ghost" id="mk-delete">刪除</button>
     <button type="button" class="btn small" id="mk-done">完成</button>
+  </div>
+</div>
+
+<div id="paste" class="modal" hidden>
+  <div class="modal-card">
+    <h2>貼上歌詞</h2>
+    <p class="modal-tip">一行＝一小節。<code>Hook:</code>、<code>V2:</code> 這類段落名稱會變成段落標籤；只寫 <code>*2</code> 的一行＝上一段再一次；括號裡的字不會填進格子。行首的空格和字中間多出來的空格＝空拍。每小節的字先平均分到四拍，之後再自己調。</p>
+    <textarea id="paste-text" spellcheck="false" placeholder="Hook:&#10; Uh   今年&#10;路要往哪裡走 誰知&#10;…"></textarea>
+    <div class="modal-row">
+      <span class="label">從第</span>
+      <div class="stepper">
+        <button type="button" class="step" id="paste-bar-down">−</button>
+        <input id="paste-bar" inputmode="numeric" autocomplete="off" aria-label="從第幾小節開始">
+        <button type="button" class="step" id="paste-bar-up">+</button>
+      </div>
+      <span class="label">小節開始填</span>
+      <span id="paste-sum" class="paste-sum"></span>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="paste-cancel">取消</button>
+      <button type="button" class="btn primary" id="paste-go">填入</button>
+    </div>
   </div>
 </div>
 
