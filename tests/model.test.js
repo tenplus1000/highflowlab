@@ -226,12 +226,12 @@ test('empty beats go in and push the section back into its own empty end', () =>
   assert.equal(show(a), '走 _ _ 還得 被人 看見 的 _ 今 年 _ _');
   assert.deepEqual(a.markers, s.markers);
   assert.equal(insertBeats(s, 1, 4, 'section'), null);       // only three empty beats at the end
-  const b = insertBeats(s, 1, 2, 'song');
-  assert.equal(show(b), '走 _ _ 還得 被人 看見 的 _ _ _ 今 年');
-  assert.deepEqual(b.markers, [{ beat: 10, name: 'Hook' }]);
+  const b = insertBeats(s, 1, 2, 'song');        // the next section moves a whole bar
+  assert.equal(show(b), '走 _ _ 還得 被人 看見 的 _ _ _ _ _ 今 年 _ _');
+  assert.deepEqual(b.markers, [{ beat: 12, name: 'Hook' }]);
 });
 
-test('pushing the whole song grows it and keeps empty bars without vocals', () => {
+test('pushing the whole song moves later parts by whole bars', () => {
   const s = newSong({ bars: 4 });
   s.beats[0] = beatFromText('一');
   s.beats[15] = beatFromText('尾');
@@ -240,7 +240,7 @@ test('pushing the whole song grows it and keeps empty bars without vocals', () =
   assert.equal(out.beats.length, 20);
   assert.equal(beatToText(out.beats[19]), '尾');
   assert.deepEqual(out.rests, [[2, 3]]);
-  assert.deepEqual(insertBeats(s, 0, 1, 'song').rests, [[2, 2]]);
+  assert.deepEqual(insertBeats(s, 0, 1, 'song').rests, [[2, 3]]);
 });
 
 test('a section label moves to another beat', () => {

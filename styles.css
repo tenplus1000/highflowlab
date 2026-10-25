@@ -459,6 +459,15 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 /* ---------- section labels ---------- */
 
 .section-head { display: flex; gap: 8px; margin: 18px 0 8px 44px; }
+.section-head.aligned {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  margin-left: 0;
+}
+.tag-bars { display: grid; grid-template-columns: repeat(var(--bars), minmax(0, 1fr)); gap: 16px; }
+.tag-bar { display: grid; grid-template-columns: repeat(4, minmax(46px, 1fr)); gap: 7px; }
+.tag-spot { display: flex; gap: 6px; min-width: 0; white-space: nowrap; }
 .section-tag {
   display: inline-flex;
   align-items: center;

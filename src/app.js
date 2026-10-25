@@ -69,6 +69,11 @@ const grid = new Grid($('#grid'), {
       const moving = list.map((k) => song.beats[k]);
       for (const k of list) song.beats[k] = emptyBeat();
       list.forEach((k, n) => { song.beats[k + d] = moving[n]; });
+      // section labels standing on moved cells go with them
+      const lead = song.startBar * BEATS_PER_BAR;
+      const going = song.markers.filter((m) => picked.has(Math.floor(m.beat - lead)));
+      for (const m of going) song = removeMarker(song, m.beat);
+      for (const m of going) song = addMarker(song, m.beat + d, m.name);
       picked = new Set(list.map((k) => k + d));
       closeEditor();
       changed();

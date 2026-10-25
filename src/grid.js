@@ -159,7 +159,7 @@ export class Grid {
         continue;
       }
       for (let first = seg.from; first <= seg.to; first += barsPerRow) {
-        this.sectionHead(frag, first, Math.min(first + barsPerRow - 1, seg.to));
+        this.sectionHead(frag, first, Math.min(first + barsPerRow - 1, seg.to), barsPerRow);
         const row = document.createElement('div');
         row.className = 'row';
         row.append(this.head(first));
@@ -189,11 +189,34 @@ export class Grid {
   }
 
   // Section labels that fall in these bars, shown above them.
-  sectionHead(frag, from, to) {
+  // On a row of words each label sits right above the beat it starts on.
+  sectionHead(frag, from, to, barsPerRow = 0) {
     const marks = markersInBars(this.song, from, to);
     if (!marks.length) return;
     const head = document.createElement('div');
     head.className = 'section-head';
+    let spots = null;
+    if (barsPerRow) {
+      head.classList.add('aligned');
+      head.append(document.createElement('span'));
+      const bars = document.createElement('div');
+      bars.className = 'tag-bars';
+      bars.style.setProperty('--bars', barsPerRow);
+      spots = [];
+      for (let b = 0; b < barsPerRow; b++) {
+        const bar = document.createElement('div');
+        bar.className = 'tag-bar';
+        for (let k = 0; k < BEATS_PER_BAR; k++) {
+          const spot = document.createElement('div');
+          spot.className = 'tag-spot';
+          spots.push(spot);
+          bar.append(spot);
+        }
+        bars.append(bar);
+      }
+      head.append(bars);
+    }
+    const lead = (this.song.startBar || 0) * BEATS_PER_BAR;
     for (const m of marks) {
       const tag = document.createElement('span');
       tag.className = 'section-tag';
@@ -208,7 +231,8 @@ export class Grid {
       edit.setAttribute('aria-label', '改段落名稱');
       edit.textContent = '✎';
       tag.append(name, edit);
-      head.append(tag);
+      if (spots) spots[Math.min(Math.max(Math.floor(m.beat - lead) - from * BEATS_PER_BAR, 0), spots.length - 1)].append(tag);
+      else head.append(tag);
     }
     frag.append(head);
   }

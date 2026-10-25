@@ -481,33 +481,30 @@ export function sectionEnd(song, i) {
 // Put `n` empty beats in front of grid beat `at`.
 //   'section': what follows moves back up to the end of its section, eating empty beats
 //              there; null when the end of the section has fewer than n empty beats.
-//   'song':    everything after moves back, labels too; parts without vocals keep the
-//              whole bars that stay empty.
+//   'song':    this section grows by whole bars (n rounded up to a bar, the extra left
+//              empty at its end), so every later section, label and part without vocals
+//              moves back by whole bars and stays on the bar lines.
 export function insertBeats(song, at, n, mode = 'section') {
   if (!(n > 0) || at < 0 || at > song.beats.length) return null;
-  const blank = () => Array.from({ length: n }, () => emptyBeat());
+  const blank = (k) => Array.from({ length: k }, () => emptyBeat());
+  const end = sectionEnd(song, Math.max(0, at - 1));
   if (mode === 'section') {
-    const end = sectionEnd(song, Math.max(0, at - 1));
     if (end - at + 1 < n) return null;
     for (let k = end - n + 1; k <= end; k++) if (filledCount(song.beats[k])) return null;
-    const beats = [...song.beats.slice(0, at), ...blank(), ...song.beats.slice(at, end - n + 1), ...song.beats.slice(end + 1)];
+    const beats = [...song.beats.slice(0, at), ...blank(n), ...song.beats.slice(at, end - n + 1), ...song.beats.slice(end + 1)];
     return { ...song, beats };
   }
+  const grow = Math.ceil(n / BEATS_PER_BAR) * BEATS_PER_BAR;
   const lead = (song.startBar || 0) * BEATS_PER_BAR;
-  let beats = [...song.beats.slice(0, at), ...blank(), ...song.beats.slice(at)];
-  let extra = n;
+  const beats = [...song.beats.slice(0, at), ...blank(n), ...song.beats.slice(at, end + 1), ...blank(grow - n), ...song.beats.slice(end + 1)];
+  let extra = grow;
   while (extra > 0 && !filledCount(beats[beats.length - 1])) { beats.pop(); extra--; }
   while (beats.length % BEATS_PER_BAR) beats.push(emptyBeat());
-  const markers = (song.markers || []).map((m) => (m.beat - lead >= at ? { ...m, beat: m.beat + n } : m));
-  const rests = [];
-  for (const [a, b] of song.rests || []) {
-    if ((b + 1) * BEATS_PER_BAR <= at) { rests.push([a, b]); continue; }
-    const from = Math.ceil((Math.max(a * BEATS_PER_BAR, at) + n) / BEATS_PER_BAR);
-    const to = Math.floor(((b + 1) * BEATS_PER_BAR + n) / BEATS_PER_BAR) - 1;
-    const keepHead = a * BEATS_PER_BAR < at ? [a, Math.floor(at / BEATS_PER_BAR) - 1] : null;
-    if (keepHead && keepHead[1] >= keepHead[0]) rests.push(keepHead);
-    if (to >= from && to < beats.length / BEATS_PER_BAR) rests.push([from, to]);
-  }
+  const markers = (song.markers || []).map((m) => (m.beat - lead >= at ? { ...m, beat: m.beat + grow } : m));
+  const bars = grow / BEATS_PER_BAR;
+  const rests = (song.rests || []).map(([a, b]) => (a * BEATS_PER_BAR > end ? [a + bars, b + bars] : [a, b]))
+    .filter(([a]) => a < beats.length / BEATS_PER_BAR)
+    .map(([a, b]) => [a, Math.min(b, beats.length / BEATS_PER_BAR - 1)]);
   return { ...song, beats, markers, rests };
 }
 
