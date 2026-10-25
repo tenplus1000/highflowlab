@@ -25,6 +25,8 @@
   --sel: rgba(98, 227, 204, 0.10);
   --ruler: rgba(255, 255, 255, 0.035);
   --rest: rgba(255, 210, 122, 0.07);
+  --marker: #b9a4ff;
+  --marker-ink: #1d1638;
 
   --radius: 14px;
   --cell-h: 64px;
@@ -419,6 +421,42 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   align-items: center;
   gap: 14px;
 }
+
+/* ---------- section labels ---------- */
+
+.section-head { display: flex; gap: 8px; margin: 18px 0 8px 44px; }
+.section-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 12px;
+  border-radius: 0 999px 999px 0;
+  background: var(--marker);
+  color: var(--marker-ink);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #6f5fb8, 0 6px 12px -6px rgba(0, 0, 0, 0.6);
+}
+.tag-edit {
+  appearance: none;
+  border: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.12);
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+}
+.tag-edit:hover { background: rgba(0, 0, 0, 0.25); }
+.to-start { margin-top: 6px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.ico { width: 11px; height: 11px; fill: currentColor; }
+.marker-ed { width: min(360px, calc(100vw - 16px)); }
+.mk-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mk-presets button { font-size: 13px; padding: 4px 10px; }
+.mk-actions { display: flex; justify-content: space-between; margin-top: 12px; }
 
 /* ---------- parts without vocals ---------- */
 

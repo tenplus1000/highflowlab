@@ -1,14 +1,15 @@
 // The grid: rows of bars, bars of beats, beats of slots. Plus the beat editor.
 
 import {
-  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments,
+  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars,
 } from './model.js';
 
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker }) {
     this.root = root;
+    this.onMarker = onMarker;
     this.onUnrest = onUnrest;
     this.onTap = onTap;
     this.onSelect = onSelect;
@@ -18,7 +19,7 @@ export class Grid {
     this.selected = null;
     this.now = null;
     root.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.row-head')) return;
+      if (e.target.closest('.row-head, .section-head')) return;
       const cell = e.target.closest('.cell');
       if (!cell) return;
       const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
@@ -29,6 +30,8 @@ export class Grid {
       window.addEventListener('pointerup', up);
     });
     root.addEventListener('click', (e) => {
+      const tag = e.target.closest('.section-tag');
+      if (tag) { this.onMarker(Number(tag.dataset.beat), e.target.closest('.tag-edit') ? 'edit' : 'cue', tag); return; }
       const x = e.target.closest('.rest-x');
       if (x) { this.onUnrest(Number(x.dataset.from)); return; }
       const head = e.target.closest('.row-head, .rest-box');
@@ -45,8 +48,13 @@ export class Grid {
     const barsPerRow = song.beatsPerRow / BEATS_PER_BAR;
     const frag = document.createDocumentFragment();
     for (const seg of segments(song)) {
-      if (seg.type === 'rest') { frag.append(this.restRow(seg)); continue; }
+      if (seg.type === 'rest') {
+        this.sectionHead(frag, seg.from, seg.to);
+        frag.append(this.restRow(seg));
+        continue;
+      }
       for (let first = seg.from; first <= seg.to; first += barsPerRow) {
+        this.sectionHead(frag, first, Math.min(first + barsPerRow - 1, seg.to));
         const row = document.createElement('div');
         row.className = 'row';
         row.append(this.head(first));
@@ -71,6 +79,31 @@ export class Grid {
     this.root.replaceChildren(frag);
     if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
     this.setCue(this.cue);
+  }
+
+  // Section labels that fall in these bars, shown above them.
+  sectionHead(frag, from, to) {
+    const marks = markersInBars(this.song, from, to);
+    if (!marks.length) return;
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    for (const m of marks) {
+      const tag = document.createElement('span');
+      tag.className = 'section-tag';
+      tag.dataset.beat = m.beat;
+      tag.title = '點一下從這裡播，按筆改名或刪除';
+      const name = document.createElement('span');
+      name.className = 'tag-name';
+      name.textContent = m.name || '段落';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'tag-edit';
+      edit.setAttribute('aria-label', '改段落名稱');
+      edit.textContent = '✎';
+      tag.append(name, edit);
+      head.append(tag);
+    }
+    frag.append(head);
   }
 
   head(bar) {

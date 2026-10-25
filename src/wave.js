@@ -18,10 +18,13 @@ export const SNAPS = [
 ];
 
 export class WaveView {
-  constructor(canvas, { onSelect, onCue }) {
+  constructor(canvas, { onSelect, onCue, onMarker }) {
     this.canvas = canvas;
     this.onSelect = onSelect;
     this.onCue = onCue;
+    this.onMarker = onMarker;
+    this.flags = [];        // drawn section labels: { x0, x1, beat }
+    this.lastFlag = null;
     this.sel = null;        // [fromBeat, toBeat] in track beats
     this.buffer = null;
     this.env = null;
@@ -116,7 +119,12 @@ export class WaveView {
     let lastDown = { at: 0, x: -99 };
 
     const ready = () => this.buffer && this.song;
-    const beatAt = (clientX) => Math.max(0, this.snapBeat(this.timeAtX(clientX)));
+    // near the very start of the track counts as the start, whatever the snap
+    const beatAt = (clientX) => {
+      const r = c.getBoundingClientRect();
+      if (((this.song.offset - this.t0) / this.span) * r.width + r.left > clientX - 10) return 0;
+      return Math.max(0, this.snapBeat(this.timeAtX(clientX)));
+    };
 
     c.addEventListener('wheel', (e) => {
       if (!ready()) return;
@@ -131,6 +139,14 @@ export class WaveView {
 
     c.addEventListener('pointerdown', (e) => {
       if (!ready() || e.button !== 0) return;
+      const flag = this.flagAt(e);
+      if (flag) {
+        const now = performance.now();
+        const again = this.lastFlag && this.lastFlag.beat === flag.beat && now - this.lastFlag.at < 400;
+        this.lastFlag = again ? null : { beat: flag.beat, at: now };
+        this.onMarker(flag.beat, again ? 'edit' : 'cue', e.clientX);
+        return;
+      }
       c.setPointerCapture(e.pointerId);
       const now = performance.now();
       const second = now - lastDown.at < 400 && Math.abs(e.clientX - lastDown.x) < 8;
@@ -149,7 +165,8 @@ export class WaveView {
     });
 
     c.addEventListener('pointermove', (e) => {
-      if (!ready() || !mode) return;
+      if (!ready()) return;
+      if (!mode) { c.style.cursor = this.flagAt(e) ? 'pointer' : ''; return; }
       if (mode === 'pan') {
         this.t0 = this.clampStart(downT0 - ((e.clientX - downX) / c.clientWidth) * this.span);
         this.draw();
@@ -174,6 +191,14 @@ export class WaveView {
     c.addEventListener('pointercancel', end);
   }
 
+  flagAt(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    if (y > RULER) return null;
+    return this.flags.find((f) => x >= f.x0 && x <= f.x1) || null;
+  }
+
   fit() {
     const dpr = window.devicePixelRatio || 1;
     const r = this.canvas.getBoundingClientRect();
@@ -194,7 +219,7 @@ export class WaveView {
     return {
       wave: v('--wave'), waveSel: v('--wave-sel'), bar: v('--wave-bar'), beat: v('--wave-beat'),
       sel: v('--sel'), accent: v('--accent'), head: v('--playhead'), label: v('--muted'),
-      ruler: v('--ruler'), rest: v('--rest'), font: v('--mono'),
+      ruler: v('--ruler'), rest: v('--rest'), font: v('--mono'), marker: v('--marker'), markerInk: v('--marker-ink'),
     };
   }
 
@@ -298,6 +323,29 @@ export class WaveView {
       ctx.fillStyle = c.accent;
       ctx.fillRect(Math.round(x(selFrom)) - 1, 0, 2, h);
       ctx.fillRect(Math.round(x(selTo)) - 1, 0, 2, h);
+    }
+
+    // section labels
+    this.flags = [];
+    ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
+    for (const m of this.song.markers || []) {
+      const mx = Math.round(x(this.song.offset + m.beat * spb));
+      const label = m.name || '段落';
+      const tw = ctx.measureText(label).width;
+      const x0 = mx;
+      const x1 = mx + tw + 12;
+      if (x1 < 0 || x0 > w) continue;
+      ctx.fillStyle = c.marker;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(mx, RULER, 1, body);
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.roundRect(x0, 2, x1 - x0, RULER - 4, [0, 6, 6, 0]);
+      ctx.fill();
+      ctx.fillStyle = c.markerInk;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x0 + 6, RULER / 2 + 0.5);
+      this.flags.push({ x0, x1, beat: m.beat });
     }
 
     // start marker

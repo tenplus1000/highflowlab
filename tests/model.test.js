@@ -5,6 +5,7 @@ import {
   beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, trackBars, withBars, setRange,
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
+  addMarker, renameMarker, removeMarker, markersInBars,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -147,4 +148,18 @@ test('bars without vocals merge, refuse words, and split the draft', () => {
   assert.equal(toFourBeatDraft(song), '今年');
   song = removeRest(song, 0);
   assert.deepEqual(song.rests, [[4, 5]]);
+});
+
+test('section labels stay sorted, rename, remove, and map to bars', () => {
+  let song = newSong({ bars: 8 });
+  song = addMarker(song, 32, '主歌');
+  song = addMarker(song, 0, '前奏');
+  song = addMarker(song, 32, 'Verse');           // same spot replaces
+  assert.deepEqual(song.markers.map((m) => m.name), ['前奏', 'Verse']);
+  song = renameMarker(song, 0, 'Intro');
+  assert.equal(song.markers[0].name, 'Intro');
+  assert.deepEqual(markersInBars(song, 8, 8).map((m) => m.name), ['Verse']);
+  song = removeMarker(song, 0);
+  assert.equal(song.markers.length, 1);
+  assert.equal(normalizeSong({ ...song, markers: [{ beat: -1, name: 'x' }, { beat: 4, name: 'ok' }] }).markers.length, 1);
 });

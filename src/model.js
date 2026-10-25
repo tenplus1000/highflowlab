@@ -21,6 +21,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     startBar: 0,        // bar of the beat track where the grid's first bar lands
     cue: null,          // track beat (from bar 1, may be fractional) where playback starts; null = grid start
     rests: [],          // [from, to] grid bars without vocals
+    markers: [],        // { beat, name } section labels at track beats
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -279,6 +280,34 @@ export function segments(song) {
   return out;
 }
 
+// ---------- section labels (track beats) ----------
+
+export const MARKER_PRESETS = ['前奏', '主歌', 'Pre-hook', '副歌', 'Hook', '間奏', 'Bridge', '尾奏'];
+
+export function addMarker(song, beat, name) {
+  const markers = (song.markers || []).filter((m) => Math.abs(m.beat - beat) > 1e-6);
+  markers.push({ beat, name });
+  markers.sort((x, y) => x.beat - y.beat);
+  return { ...song, markers };
+}
+
+export function renameMarker(song, beat, name) {
+  return { ...song, markers: (song.markers || []).map((m) => (m.beat === beat ? { ...m, name } : m)) };
+}
+
+export function removeMarker(song, beat) {
+  return { ...song, markers: (song.markers || []).filter((m) => m.beat !== beat) };
+}
+
+// Labels whose beat falls in grid bars from..to (inclusive).
+export function markersInBars(song, from, to) {
+  const lead = (song.startBar || 0) * BEATS_PER_BAR;
+  return (song.markers || []).filter((m) => {
+    const bar = Math.floor((m.beat - lead) / BEATS_PER_BAR);
+    return bar >= from && bar <= to;
+  });
+}
+
 // ---------- the four-beat draft (one line = one bar) ----------
 
 export function barToLine(song, bar) {
@@ -321,6 +350,10 @@ export function normalizeSong(obj) {
     offset: Number.isFinite(Number(obj.offset)) ? Number(obj.offset) : 0,
     startBar: Number.isInteger(obj.startBar) && obj.startBar >= 0 ? obj.startBar : 0,
     cue: Number.isFinite(obj.cue) && obj.cue >= 0 ? obj.cue : null,
+    markers: Array.isArray(obj.markers)
+      ? obj.markers.filter((m) => m && Number.isFinite(m.beat) && m.beat >= 0 && typeof m.name === 'string')
+        .map((m) => ({ beat: m.beat, name: m.name.slice(0, 40) })).sort((x, y) => x.beat - y.beat)
+      : [],
     rests: Array.isArray(obj.rests)
       ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
       : [],

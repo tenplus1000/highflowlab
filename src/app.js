@@ -1,6 +1,7 @@
 import {
   newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
+  addMarker, renameMarker, removeMarker, MARKER_PRESETS,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -22,6 +23,12 @@ const wave = new WaveView($('#wave'), {
     syncSelection();
   },
   onCue: (trackBeat) => setCue(trackBeat),
+  onMarker: (beat, action, clientX) => {
+    if (action === 'edit') {
+      const r = $('#wave').getBoundingClientRect();
+      openMarker(beat, { left: clientX - 10, right: clientX + 10, top: r.top, bottom: r.top + 22, width: 20 });
+    } else setCue(beat);
+  },
 });
 
 const grid = new Grid($('#grid'), {
@@ -31,6 +38,10 @@ const grid = new Grid($('#grid'), {
     setCue(gridToTrack(i));
   },
   onCue: (i) => setCue(gridToTrack(i)),
+  onMarker: (beat, action, el) => {
+    if (action === 'edit') openMarker(beat, el.getBoundingClientRect());
+    else setCue(beat);
+  },
   onUnrest: (from) => {
     song = removeRest(song, from);
     changed();
@@ -223,6 +234,74 @@ $('#zoom-in').addEventListener('click', () => wave.zoom(1 / 1.6));
 $('#zoom-out').addEventListener('click', () => wave.zoom(1.6));
 
 $('#sel-clear').addEventListener('click', () => { selection = null; syncSelection(); });
+$('#to-start').addEventListener('click', () => setCue(0));
+
+// ---------- section labels ----------
+
+const markerEd = $('#marker-ed');
+const mkName = markerEd.querySelector('.mk-name');
+let mkBeat = null;
+
+for (const name of MARKER_PRESETS) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn small';
+  b.textContent = name;
+  b.addEventListener('pointerdown', (e) => e.preventDefault());
+  b.addEventListener('click', () => { mkName.value = name; saveMarker(); closeMarker(); });
+  markerEd.querySelector('.mk-presets').append(b);
+}
+
+function openMarker(beat, rect) {
+  mkBeat = beat;
+  const m = (song.markers || []).find((x) => x.beat === beat);
+  mkName.value = m ? m.name : '';
+  markerEd.hidden = false;
+  const w = markerEd.offsetWidth;
+  const left = Math.min(Math.max(8, rect.left + (rect.width || 0) / 2 - w / 2), window.innerWidth - w - 8);
+  markerEd.style.left = `${left + window.scrollX}px`;
+  markerEd.style.top = `${rect.bottom + window.scrollY + 12}px`;
+  markerEd.style.setProperty('--arrow', `${Math.min(Math.max(rect.left + (rect.width || 0) / 2 - left, 20), w - 20)}px`);
+  mkName.focus({ preventScroll: true });
+  mkName.select();
+}
+
+function saveMarker() {
+  if (mkBeat === null) return;
+  song = renameMarker(song, mkBeat, mkName.value.trim() || '段落');
+  changed();
+}
+
+function closeMarker() {
+  markerEd.hidden = true;
+  mkBeat = null;
+}
+
+mkName.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Enter') { e.preventDefault(); saveMarker(); closeMarker(); }
+  if (e.key === 'Escape') { e.preventDefault(); saveMarker(); closeMarker(); }
+});
+$('#mk-done').addEventListener('click', () => { saveMarker(); closeMarker(); });
+$('#mk-delete').addEventListener('click', () => {
+  song = removeMarker(song, mkBeat);
+  closeMarker();
+  changed();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!markerEd.hidden && !e.target.closest('#marker-ed') && !e.target.closest('.section-tag') && !e.target.closest('#marker-add')) {
+    saveMarker();
+    closeMarker();
+  }
+});
+
+$('#marker-add').addEventListener('click', () => {
+  const beat = selection ? selection[0] : cueBeat();
+  song = addMarker(song, beat, '');
+  changed();
+  const tag = document.querySelector(`.section-tag[data-beat="${beat}"]`);
+  openMarker(beat, (tag || $('#marker-add')).getBoundingClientRect());
+});
 $('#rest-mark').addEventListener('click', () => {
   if (!selection) return;
   // whole bars nearest to the selected stretch
@@ -345,6 +424,7 @@ function follow(beat) {
 $('#play').addEventListener('click', () => (transport.playing ? stop() : play()));
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
+  if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
   if (e.code === 'Space' && !typing) {
     e.preventDefault();
     transport.playing ? stop() : play();

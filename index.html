@@ -34,6 +34,7 @@
     <div class="play-meta">
       <span class="label">空白鍵播放 · 起點</span>
       <span id="play-from" class="play-from">從頭</span>
+      <button type="button" class="btn small ghost to-start" id="to-start" title="起點回到第 1 小節第 1 拍（Home）"><svg class="ico" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="2" width="1.8" height="8" rx=".6"/><path d="M11 2.4v7.2a.6.6 0 0 1-.92.5L4.6 6.5a.6.6 0 0 1 0-1L10.08 1.9a.6.6 0 0 1 .92.5z"/></svg>從頭</button>
     </div>
 
     <div class="field">
@@ -76,6 +77,7 @@
     <p class="track-tip">滾輪縮放 · 拖曳左右移動 · <b>雙擊</b>設播放起點 · <b>雙擊後按住拖曳</b>選一段，起點就是你點的地方</p>
     <div class="sel-bar">
       <span id="sel-info" class="sel-info"></span>
+      <button type="button" class="btn small" id="marker-add" title="在起點（或選取的開頭）加一個段落標籤">＋ 段落標籤</button>
       <button type="button" class="btn small" id="rest-mark" disabled>標成無人聲</button>
       <button type="button" class="btn small ghost" id="sel-clear" disabled>取消選取</button>
     </div>
@@ -122,6 +124,16 @@
     <div class="ed-chips"></div>
   </div>
   <p class="ed-hint"><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
+</div>
+
+<div id="marker-ed" class="editor marker-ed" hidden>
+  <div class="ed-where">段落標籤</div>
+  <input class="ed-text mk-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例如：主歌" aria-label="段落名稱">
+  <div class="mk-presets"></div>
+  <div class="mk-actions">
+    <button type="button" class="btn small ghost" id="mk-delete">刪除</button>
+    <button type="button" class="btn small" id="mk-done">完成</button>
+  </div>
 </div>
 
 <div id="toast" class="toast" role="status"></div>
