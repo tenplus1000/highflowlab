@@ -461,6 +461,7 @@ for (const s of SNAPS) {
   b.addEventListener('click', () => {
     wave.snap = s.key;
     for (const x of document.querySelectorAll('#snap button')) x.classList.toggle('on', x === b);
+    savePrefs();
   });
   $('#snap').append(b);
 }
@@ -559,20 +560,45 @@ $('#rest-mark').addEventListener('click', () => {
   toast(`第 ${a + 1}–${b + 1} 小節標成無人聲`);
 });
 
-// mixer
+// mixer — remembered in this browser, like the snap
+const PREFS_KEY = 'highflowlab:prefs';
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; }
+}
+function savePrefs() {
+  const prefs = { metronome: transport.metronome, useBeat: transport.useBeat, click: transport.clickLevel, beat: transport.beatLevel, snap: wave.snap };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* no storage */ }
+}
 const click = $('#click-on');
 const useBeat = $('#beat-on');
 click.addEventListener('click', () => {
   transport.metronome = !transport.metronome;
   click.classList.toggle('on', transport.metronome);
+  savePrefs();
 });
 useBeat.addEventListener('click', () => {
   transport.useBeat = !transport.useBeat;
   useBeat.classList.toggle('on', transport.useBeat);
+  savePrefs();
   if (transport.playing) play();
 });
-$('#click-vol').addEventListener('input', (e) => transport.setLevels(Number(e.target.value), transport.beatLevel));
-$('#beat-vol').addEventListener('input', (e) => transport.setLevels(transport.clickLevel, Number(e.target.value)));
+$('#click-vol').addEventListener('input', (e) => { transport.setLevels(Number(e.target.value), transport.beatLevel); savePrefs(); });
+$('#beat-vol').addEventListener('input', (e) => { transport.setLevels(transport.clickLevel, Number(e.target.value)); savePrefs(); });
+{
+  const prefs = loadPrefs();
+  if (typeof prefs.metronome === 'boolean') transport.metronome = prefs.metronome;
+  if (typeof prefs.useBeat === 'boolean') transport.useBeat = prefs.useBeat;
+  const level = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 1 ? v : d);
+  transport.setLevels(level(prefs.click, transport.clickLevel), level(prefs.beat, transport.beatLevel));
+  click.classList.toggle('on', transport.metronome);
+  useBeat.classList.toggle('on', transport.useBeat);
+  $('#click-vol').value = transport.clickLevel;
+  $('#beat-vol').value = transport.beatLevel;
+  if (SNAPS.some((x) => x.key === prefs.snap)) {
+    wave.snap = prefs.snap;
+    for (const x of document.querySelectorAll('#snap button')) x.classList.toggle('on', x.dataset.snap === prefs.snap);
+  }
+}
 
 // ---------- beat file ----------
 
