@@ -7,8 +7,11 @@ import {
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop }) {
     this.root = root;
+    this.onDrop = onDrop;
+    this.drag = null;
+    this.justDragged = false;
     this.onMarker = onMarker;
     this.onUnrest = onUnrest;
     this.onTap = onTap;
@@ -26,10 +29,10 @@ export class Grid {
       const r = slot.getBoundingClientRect();
       this.onTap(r.left + r.width / 2, r.top + r.height / 2, 1);
       cell.classList.add('pressed');
-      const up = () => { cell.classList.remove('pressed'); window.removeEventListener('pointerup', up); };
-      window.addEventListener('pointerup', up);
+      this.startDrag(e, cell);
     });
     root.addEventListener('click', (e) => {
+      if (this.justDragged) { this.justDragged = false; return; }
       const tag = e.target.closest('.section-tag');
       if (tag) { this.onMarker(Number(tag.dataset.beat), e.target.closest('.tag-edit') ? 'edit' : 'cue', tag); return; }
       const x = e.target.closest('.rest-x');
@@ -37,8 +40,62 @@ export class Grid {
       const head = e.target.closest('.row-head, .rest-box');
       if (head) { this.onCue(Number(head.dataset.beat)); return; }
       const cell = e.target.closest('.cell');
-      if (cell) this.onSelect(Number(cell.dataset.beat));
+      if (cell) this.onSelect(Number(cell.dataset.beat), e);
     });
+  }
+
+  // Press a cell and move: the cell lifts and follows the pointer; let go over another cell
+  // to move it there (the two swap when that one has words).
+  startDrag(e, cell) {
+    const from = Number(cell.dataset.beat);
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let ghost = null;
+    let over = null;
+    const move = (ev) => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        const r = cell.getBoundingClientRect();
+        ghost = cell.querySelector('.surface').cloneNode(true);
+        ghost.classList.add('drag-ghost');
+        ghost.style.width = `${r.width}px`;
+        ghost.style.height = `${r.height}px`;
+        ghost.dataset.dx = String(x0 - r.left);
+        ghost.dataset.dy = String(y0 - r.top);
+        document.body.append(ghost);
+        cell.classList.add('dragging');
+        cell.classList.remove('pressed');
+      }
+      ghost.style.transform = `translate(${ev.clientX - Number(ghost.dataset.dx)}px, ${ev.clientY - Number(ghost.dataset.dy)}px) rotate(-2deg) scale(1.05)`;
+      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell');
+      const next = target && target !== cell ? target : null;
+      if (next !== over) {
+        over?.classList.remove('drop-target');
+        next?.classList.add('drop-target');
+        over = next;
+      }
+      // scroll the page when dragging near the top or bottom
+      if (ev.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
+      else if (ev.clientY < 50) window.scrollBy(0, -14);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      cell.classList.remove('pressed', 'dragging');
+      if (!ghost) return;
+      ghost.remove();
+      this.justDragged = true;
+      setTimeout(() => { this.justDragged = false; }, 0);
+      if (over) {
+        over.classList.remove('drop-target');
+        const r = over.getBoundingClientRect();
+        this.onDrop(from, Number(over.dataset.beat), r.left + r.width / 2, r.top + r.height / 2);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   render(song) {
@@ -179,6 +236,12 @@ export class Grid {
     });
     el.replaceChildren(surface);
     el.setAttribute('aria-label', `第 ${(this.song.startBar || 0) + Math.floor(Number(el.dataset.beat) / BEATS_PER_BAR) + 1} 小節第 ${(Number(el.dataset.beat) % BEATS_PER_BAR) + 1} 拍 ${beatToText(beat) || '空'}`);
+  }
+
+  // Cells picked for deleting or moving together.
+  setPicked(set) {
+    for (const el of this.root.querySelectorAll('.cell.picked')) el.classList.remove('picked');
+    for (const i of set) this.cells[i]?.classList.add('picked');
   }
 
   update(i) {

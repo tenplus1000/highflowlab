@@ -179,11 +179,17 @@ test('spaces in a bar line become rests', () => {
   assert.equal(t('Gonna Oh'), 'Gonna Oh');
 });
 
-test('a bar line spreads over four beats', () => {
-  const b = barBeats('路要往哪裡走 誰知');
-  assert.deepEqual(b.map((x) => x.slots.length), [2, 2, 2, 2]);
+test('a bar line is placed the way the writer placed the first hook bars', () => {
+  const show = (line) => barBeats(line).map((b) => b.slots.map((x) => (x ? x.t : '_')).join('')).join(' | ');
+  // these four are exactly how they were filled by hand
+  assert.equal(show(' Uh   今年'), '_ | Uh | _ | 今年');
+  assert.equal(show('路要往哪裡走 誰知'), '路要往 | 哪裡 | 走 | 誰知');
+  assert.equal(show('走 算了'), '走 | _ | _ | 算了');
+  assert.equal(show('走 呵 Gonna Oh'), '走 | 呵 | _ | GonnaOh');
+  // a long last phrase is not a pickup
+  assert.equal(show('bang 這裡有一片很大的海'), 'bang | 這裡有 | 一片很 | 大的海');
+  assert.equal(show('晚上的風'), '晚 | 上 | 的 | 風');
   assert.equal(barBeats('').length, 4);
-  assert.deepEqual(barBeats('過 跟誰').map((x) => x.slots.length), [1, 1, 1, 1]);
 });
 
 test('importing a draft fills bars and adds labels', () => {

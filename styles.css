@@ -341,6 +341,35 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   transition: transform 0.09s ease-out, box-shadow 0.09s ease-out;
   overflow: hidden;
 }
+.cell.dragging .surface { opacity: 0.35; }
+.cell.picked .surface {
+  box-shadow:
+    inset 0 0 0 2px color-mix(in oklab, var(--accent), transparent 30%),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 var(--depth) 0 color-mix(in oklab, var(--tone), black 48%),
+    0 calc(var(--depth) + 7px) 14px -6px rgba(0, 0, 0, 0.65);
+}
+.cell.drop-target .surface {
+  outline: 2px dashed var(--playhead);
+  outline-offset: 3px;
+  --press: 2px;
+}
+.drag-ghost {
+  --tone: color-mix(in oklab, #1d3a3a, var(--ink) 30%);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  display: flex;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--tone), white 12%), var(--tone));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 18px 30px -8px rgba(0, 0, 0, 0.8);
+  color: var(--text);
+}
+.drag-ghost .slot { flex: 1 1 0; display: grid; place-items: center; font-size: 18px; font-weight: 500; }
+.cell { touch-action: pan-y; }
+
 /* light lying on the water */
 .surface::before {
   content: "";
@@ -416,6 +445,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   text-shadow: 0 0 12px color-mix(in oklab, var(--playhead), transparent 40%);
 }
 
+.foot-gap { flex: 1; }
 .grid-foot {
   max-width: 1400px;
   margin: 8px auto 30px;

@@ -341,9 +341,12 @@ export function toFourBeatDraft(song) {
 //
 // One line is one bar. Section headers ("Hook:", "V2:", "Verse1:") become labels;
 // a line that is only "*2" repeats the section above it. Text in brackets is a note, not sung.
-// Inside a bar: leading spaces are rests, and every space beyond the first between two
-// syllables is a rest. Where each syllable falls inside the bar is not in the text, so the
-// syllables are spread evenly over the four beats as a first guess.
+//
+// Where each syllable sits inside the bar is not written down, so a bar is placed the way
+// writers tend to write it: spaces split the line into phrases (Latin words stay together),
+// a short last phrase (up to three syllables) is the pickup into the next bar and takes beat 4,
+// leading spaces leave beat 1 empty, every phrase starts on its own beat, and a phrase that
+// spans several beats leans to the front (6 syllables over 3 beats → 3, 2, 1).
 
 const HEADER = /^(?:intro|outro|hook|verse|v\d|pre-?hook|post[ -]?chorus|chorus|bridge|前奏|主歌|副歌|間奏|尾奏|橋段)[\w\s*-]*[:：]?$|^[^\s].{0,24}[:：]$/i;
 
@@ -377,17 +380,66 @@ export function barTokens(line) {
   return tokenize('_'.repeat(lead) + ' ' + body);
 }
 
-export function barBeats(line) {
-  const toks = barTokens(line);
-  const k = toks.length;
-  const beats = [];
-  for (let i = 0; i < BEATS_PER_BAR; i++) {
-    const a = Math.round((i * k) / BEATS_PER_BAR);
-    const b = Math.round(((i + 1) * k) / BEATS_PER_BAR);
-    const slots = toks.slice(a, b);
-    beats.push({ slots: slots.length ? slots : [null] });
+// Phrases of a bar line: groups of syllables split by spaces; neighbouring Latin words stay together.
+export function barPhrases(line) {
+  const out = [];
+  for (const word of line.trim().split(/\s+/).filter(Boolean)) {
+    const toks = tokenize(word).filter(Boolean);
+    if (!toks.length) continue;
+    const latin = toks.every(isWordy);
+    const last = out[out.length - 1];
+    if (latin && last && last.latin) last.toks.push(...toks);
+    else out.push({ toks, latin });
   }
-  return beats;
+  return out.map((p) => p.toks);
+}
+
+// n syllables over b beats, leaning to the front, at most three a beat until the last.
+function spread(n, b) {
+  const out = [];
+  for (let i = 0; i < b; i++) {
+    const left = b - i;
+    const take = i === b - 1 ? n : n <= 0 ? 0 : Math.min(3, Math.max(1, n - (left - 1)));
+    out.push(take);
+    n -= take;
+  }
+  return out;
+}
+
+export function barBeats(line) {
+  const phrases = barPhrases(line);
+  const beats = Array.from({ length: BEATS_PER_BAR }, () => []);
+  if (!phrases.length) return beats.map(() => ({ slots: [null] }));
+  let first = /^ /.test(line) ? 1 : 0;
+  let last = BEATS_PER_BAR - 1;
+  if (phrases.length > 1 && phrases[phrases.length - 1].length <= 3) {
+    beats[last] = phrases.pop();
+    last--;
+  }
+  if (first > last) first = last;
+  // merge phrases until they fit one beat each
+  while (phrases.length > last - first + 1) {
+    let k = 0;
+    for (let i = 1; i < phrases.length - 1; i++) if (phrases[i].length + phrases[i + 1].length < phrases[k].length + phrases[k + 1].length) k = i;
+    phrases.splice(k, 2, [...phrases[k], ...phrases[k + 1]]);
+  }
+  // one beat each, spare beats to the most crowded phrase (later one on a tie)
+  const span = phrases.map(() => 1);
+  for (let spare = last - first + 1 - phrases.length; spare > 0; spare--) {
+    let k = 0;
+    for (let i = 1; i < phrases.length; i++) if (phrases[i].length / span[i] >= phrases[k].length / span[k]) k = i;
+    span[k]++;
+  }
+  let at = first;
+  phrases.forEach((toks, i) => {
+    let used = 0;
+    for (const n of spread(toks.length, span[i])) {
+      beats[at] = toks.slice(used, used + n);
+      used += n;
+      at++;
+    }
+  });
+  return beats.map((slots) => ({ slots: slots.length ? slots : [null] }));
 }
 
 // Fill the grid from grid bar `startBar`; labels go on each section's first bar.

@@ -104,6 +104,9 @@
 <main id="grid" class="grid" aria-label="格子"></main>
 
 <div class="grid-foot">
+  <button type="button" class="btn small" id="undo" title="復原（Ctrl+Z）">↶ 復原</button>
+  <button type="button" class="btn small" id="redo" title="重做（Ctrl+Shift+Z）">↷ 重做</button>
+  <span class="foot-gap"></span>
   <button type="button" class="btn" id="paste-open">貼上歌詞</button>
   <span id="bars-count" class="label"></span>
   <button type="button" class="btn" id="add-bars">＋ 4 小節</button>
@@ -124,7 +127,7 @@
     <span class="label">拆成</span>
     <div class="ed-chips"></div>
   </div>
-  <p class="ed-hint"><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
+  <p class="ed-hint">拖格子＝搬到別格 · <kbd>Shift</kbd>點＝選一段 · <kbd>Delete</kbd> 清掉選的格子 · <kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原<br><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
 </div>
 
 <div id="marker-ed" class="editor marker-ed" hidden>

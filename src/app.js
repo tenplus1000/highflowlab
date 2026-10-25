@@ -1,5 +1,5 @@
 import {
-  newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
+  newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, MARKER_PRESETS, parseDraft, importDraft, segments,
 } from './model.js';
@@ -33,16 +33,57 @@ const wave = new WaveView($('#wave'), {
 
 const grid = new Grid($('#grid'), {
   onTap: (x, y, s) => water.drop(x, y, s),
-  onSelect: (i) => {
-    openEditor(i);
-    setCue(gridToTrack(i));
+  onSelect: (i, e) => {
+    if (e.shiftKey && anchor !== null) {
+      picked = new Set();
+      for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (grid.cells[k]) picked.add(k);
+      closeEditor();
+    } else if (e.ctrlKey || e.metaKey) {
+      if (picked.has(i)) picked.delete(i); else picked.add(i);
+      anchor = i;
+      closeEditor();
+    } else {
+      picked = new Set([i]);
+      anchor = i;
+      openEditor(i);
+      setCue(gridToTrack(i));
+    }
+    grid.setPicked(picked);
   },
   onCue: (i) => setCue(gridToTrack(i)),
   onMarker: (beat, action, el) => {
     if (action === 'edit') openMarker(beat, el.getBoundingClientRect());
     else setCue(beat);
   },
+  onDrop: (from, to, x, y) => {
+    remember();
+    if (picked.size > 1 && picked.has(from)) {
+      // move the picked cells together, keeping their spacing; they land over whatever is there
+      const d = to - from;
+      const list = [...picked].sort((a, b) => a - b);
+      if (list[0] + d < 0 || list[list.length - 1] + d >= song.beats.length) { toast('搬過去會超出整首的範圍'); past.pop(); syncUndo(); return; }
+      const moving = list.map((k) => song.beats[k]);
+      for (const k of list) song.beats[k] = emptyBeat();
+      list.forEach((k, n) => { song.beats[k + d] = moving[n]; });
+      picked = new Set(list.map((k) => k + d));
+      closeEditor();
+      changed();
+      grid.setPicked(picked);
+    } else {
+      const moved = song.beats[from];
+      song.beats[from] = song.beats[to];
+      song.beats[to] = moved;
+      grid.update(from);
+      grid.update(to);
+      picked = new Set([to]);
+      anchor = to;
+      grid.setPicked(picked);
+      changed(false);
+    }
+    water.drop(x, y, 1);
+  },
   onUnrest: (from) => {
+    remember();
     song = removeRest(song, from);
     changed();
   },
@@ -50,6 +91,7 @@ const grid = new Grid($('#grid'), {
 
 const editor = new Editor($('#editor'), {
   onChange: (i, beat) => {
+    if (editedBeat !== i) { remember(); editedBeat = i; }
     song.beats[i] = beat;
     grid.update(i);
     changed(false);
@@ -74,6 +116,65 @@ const editor = new Editor($('#editor'), {
   onClose: () => closeEditor(),
 });
 
+// ---------- picking cells ----------
+
+let picked = new Set();
+let anchor = null;
+
+function clearPicked() {
+  const list = [...picked].filter((k) => song.beats[k] && song.beats[k].slots.some(Boolean));
+  if (!list.length) return;
+  remember();
+  for (const k of list) { song.beats[k] = emptyBeat(); grid.update(k); }
+  closeEditor();
+  changed(false);
+  grid.setPicked(picked);
+  toast(`清掉 ${list.length} 格`);
+}
+
+// ---------- undo ----------
+// Every change to the song is undoable: a snapshot is kept before it.
+
+const past = [];
+const future = [];
+let editedBeat = null;     // typing into one beat counts as one change
+
+function remember() {
+  const snap = JSON.stringify(song);
+  if (past[past.length - 1] !== snap) past.push(snap);
+  if (past.length > 200) past.shift();
+  future.length = 0;
+  syncUndo();
+}
+
+function undo() {
+  if (!past.length) return;
+  future.push(JSON.stringify(song));
+  restore(past.pop());
+  toast('已復原');
+}
+
+function redo() {
+  if (!future.length) return;
+  past.push(JSON.stringify(song));
+  restore(future.pop());
+  toast('已重做');
+}
+
+function restore(snap) {
+  song = normalizeSong(JSON.parse(snap));
+  editedBeat = null;
+  closeEditor();
+  syncControls();
+  changed();
+  syncUndo();
+}
+
+function syncUndo() {
+  $('#undo').disabled = !past.length;
+  $('#redo').disabled = !future.length;
+}
+
 // ---------- grid ↔ track ----------
 
 const gridToTrack = (i) => song.startBar * BEATS_PER_BAR + i;
@@ -97,18 +198,21 @@ function openEditor(i) {
 }
 
 function closeEditor() {
+  editedBeat = null;
   editor.close();
   grid.select(null);
 }
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast') && picked.size) { picked = new Set(); grid.setPicked(picked); }
 });
 
 // ---------- render & save ----------
 
 function renderGrid() {
   grid.render(song);
+  grid.setPicked(picked);
   grid.setCue(inGrid(cueBeat()) ? Math.floor(trackToGrid(cueBeat())) : null);
   requestAnimationFrame(() => water.measure());
 }
@@ -194,6 +298,7 @@ for (const n of ROW_CHOICES) {
 }
 
 $('#add-bars').addEventListener('click', () => {
+  remember();
   song = withBars(song, song.beats.length / BEATS_PER_BAR + 4);
   syncControls();
   changed();
@@ -269,6 +374,8 @@ function openMarker(beat, rect) {
 
 function saveMarker() {
   if (mkBeat === null) return;
+  const m = (song.markers || []).find((x) => x.beat === mkBeat);
+  if (m && m.name !== (mkName.value.trim() || '段落')) remember();
   song = renameMarker(song, mkBeat, mkName.value.trim() || '段落');
   changed();
 }
@@ -285,6 +392,7 @@ mkName.addEventListener('keydown', (e) => {
 });
 $('#mk-done').addEventListener('click', () => { saveMarker(); closeMarker(); });
 $('#mk-delete').addEventListener('click', () => {
+  remember();
   song = removeMarker(song, mkBeat);
   closeMarker();
   changed();
@@ -298,6 +406,7 @@ document.addEventListener('pointerdown', (e) => {
 
 $('#marker-add').addEventListener('click', () => {
   const beat = selection ? selection[0] : cueBeat();
+  remember();
   song = addMarker(song, beat, '');
   changed();
   const tag = document.querySelector(`.section-tag[data-beat="${beat}"]`);
@@ -309,6 +418,7 @@ $('#rest-mark').addEventListener('click', () => {
   const a = Math.round(trackToGrid(selection[0]) / BEATS_PER_BAR);
   const b = Math.round(trackToGrid(selection[1]) / BEATS_PER_BAR) - 1;
   if (b < a) { toast('選的這段不到一小節，無人聲要以整小節標'); return; }
+  remember();
   const next = addRest(song, a, b);
   if (!next) { toast('這段裡有詞，先把詞清掉才能標成無人聲'); return; }
   song = next;
@@ -426,6 +536,16 @@ $('#play').addEventListener('click', () => (transport.playing ? stop() : play())
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && picked.size) { e.preventDefault(); clearPicked(); }
+  if (e.key === 'Delete' && e.target.closest('#editor') && picked.size > 1) { e.preventDefault(); clearPicked(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
+    e.preventDefault();
+    if (e.shiftKey) redo(); else undo();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
+    e.preventDefault();
+    redo();
+  }
   if (e.code === 'Space' && !typing) {
     e.preventDefault();
     transport.playing ? stop() : play();
@@ -469,6 +589,7 @@ $('#paste-cancel').addEventListener('click', () => { pasteBox.hidden = true; });
 pasteBox.addEventListener('pointerdown', (e) => { if (e.target === pasteBox) pasteBox.hidden = true; });
 $('#paste-go').addEventListener('click', () => {
   if (!parseDraft(pasteText.value).length) { toast('沒有讀到歌詞'); return; }
+  remember();
   const r = importDraft(song, pasteText.value, pasteStart() - 1);
   song = r.song;
   pasteBox.hidden = true;
@@ -493,6 +614,7 @@ $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
+    remember();
     song = normalizeSong(JSON.parse(await f.text()));
     closeEditor();
     syncControls();
@@ -528,6 +650,9 @@ function toast(msg) {
 song.offset = Math.round(song.offset / (secPerBeat(song) / 4)) * (secPerBeat(song) / 4);  // older saves used seconds
 syncControls();
 changed();
+syncUndo();
+$('#undo').addEventListener('click', undo);
+$('#redo').addEventListener('click', redo);
 loadBeat().then((saved) => {
   if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);
 });
