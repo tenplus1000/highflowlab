@@ -24,7 +24,7 @@ export class Grid {
     this.now = null;
     root.addEventListener('pointerdown', (e) => {
       const tag = e.target.closest('.section-tag');
-      if (tag && !e.target.closest('.tag-edit')) { this.startTagDrag(e, tag); return; }
+      if (tag && !e.target.closest('.tag-edit')) { e.preventDefault(); this.startTagDrag(e, tag); return; }
       if (e.target.closest('.row-head, .section-head')) return;
       const cell = e.target.closest('.cell');
       if (!cell) return;

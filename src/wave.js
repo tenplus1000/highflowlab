@@ -18,7 +18,9 @@ export const SNAPS = [
 ];
 
 export class WaveView {
-  constructor(canvas, { onSelect, onCue, onMarker }) {
+  constructor(canvas, { onSelect, onCue, onMarker, onMoveMarker }) {
+    this.onMoveMarker = onMoveMarker;
+    this.dragFlag = null;   // { from, to } while a label is dragged
     this.canvas = canvas;
     this.onSelect = onSelect;
     this.onCue = onCue;
@@ -143,10 +145,11 @@ export class WaveView {
       if (!ready() || e.button !== 0) return;
       const flag = this.flagAt(e);
       if (flag) {
-        const now = performance.now();
-        const again = this.lastFlag && this.lastFlag.beat === flag.beat && now - this.lastFlag.at < 400;
-        this.lastFlag = again ? null : { beat: flag.beat, at: now };
-        this.onMarker(flag.beat, again ? 'edit' : 'cue', e.clientX);
+        // press a label: drag to move it; a click plays from it, two clicks edit it
+        c.setPointerCapture(e.pointerId);
+        mode = 'flag';
+        downX = e.clientX;
+        this.dragFlag = { from: flag.beat, to: flag.beat, moved: false };
         return;
       }
       c.setPointerCapture(e.pointerId);
@@ -180,7 +183,15 @@ export class WaveView {
       if (!ready()) return;
       if (!mode) {
         const top = e.clientY - c.getBoundingClientRect().top;
-        c.style.cursor = this.flagAt(e) ? 'pointer' : top < RULER ? (this.nearCue(e.clientX) ? 'ew-resize' : 'pointer') : '';
+        c.style.cursor = this.flagAt(e) ? 'grab' : top < RULER ? (this.nearCue(e.clientX) ? 'ew-resize' : 'pointer') : '';
+        return;
+      }
+      if (mode === 'flag') {
+        if (!this.dragFlag.moved && Math.abs(e.clientX - downX) < 4) return;
+        this.dragFlag.moved = true;
+        this.dragFlag.to = beatAt(e.clientX);
+        c.style.cursor = 'grabbing';
+        this.draw();
         return;
       }
       if (mode === 'cue') {
@@ -199,7 +210,23 @@ export class WaveView {
       this.draw();
     });
 
-    const end = () => {
+    const end = (e) => {
+      if (mode === 'flag') {
+        const f = this.dragFlag;
+        this.dragFlag = null;
+        mode = null;
+        c.style.cursor = '';
+        if (f.moved) {
+          if (e.type === 'pointerup' && f.to !== f.from) this.onMoveMarker(f.from, f.to);
+          else this.draw();
+          return;
+        }
+        const now = performance.now();
+        const again = this.lastFlag && this.lastFlag.beat === f.from && now - this.lastFlag.at < 400;
+        this.lastFlag = again ? null : { beat: f.from, at: now };
+        this.onMarker(f.from, again ? 'edit' : 'cue', e.clientX);
+        return;
+      }
       if (mode === 'cue') {
         c.classList.remove('dragging');
         this.onCue(Math.max(0, (this.cue - this.song.offset) / secPerBeat(this.song)));
@@ -360,7 +387,8 @@ export class WaveView {
     this.flags = [];
     ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
     for (const m of this.song.markers || []) {
-      const mx = Math.round(x(this.song.offset + m.beat * spb));
+      const at = this.dragFlag && this.dragFlag.from === m.beat ? this.dragFlag.to : m.beat;
+      const mx = Math.round(x(this.song.offset + at * spb));
       const label = m.name || '段落';
       const tw = ctx.measureText(label).width;
       const x0 = mx;

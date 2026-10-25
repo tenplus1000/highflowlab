@@ -30,6 +30,7 @@ const wave = new WaveView($('#wave'), {
       openMarker(beat, { left: clientX - 10, right: clientX + 10, top: r.top, bottom: r.top + 22, width: 20 });
     } else setCue(beat);
   },
+  onMoveMarker: (from, to) => moveLabel(from, to),
 });
 
 const grid = new Grid($('#grid'), {
@@ -92,13 +93,7 @@ const grid = new Grid($('#grid'), {
     water.drop(x, y, 1);
   },
   onMoveMarker: (from, i, x, y) => {
-    const to = gridToTrack(i);
-    if (to === from) return;
-    remember();
-    song = moveMarker(song, from, to);
-    changed();
-    water.drop(x, y, 1);
-    toast(`段落標籤移到${beatName(to)}`);
+    if (moveLabel(from, gridToTrack(i))) water.drop(x, y, 1);
   },
   onUnrest: (from) => {
     remember();
@@ -203,6 +198,15 @@ function pasteCells() {
   changed();
   syncPicked();
   toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）`);
+}
+
+function moveLabel(from, to) {
+  if (to === from) { changed(); return false; }
+  remember();
+  song = moveMarker(song, from, to);
+  changed();
+  toast(`段落標籤移到${beatName(to)}`);
+  return true;
 }
 
 function syncPicked() {
@@ -855,4 +859,4 @@ loadBeat().then((saved) => {
 });
 
 // for tests and debugging in the console
-window.highflowlab = { get song() { return song; }, transport, grid, songEnd: () => songEnd(song) };
+window.highflowlab = { get song() { return song; }, transport, grid, wave, songEnd: () => songEnd(song) };
