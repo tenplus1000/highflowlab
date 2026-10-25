@@ -1,0 +1,242 @@
+// The grid: rows of bars, bars of beats, beats of slots. Plus the beat editor.
+
+import {
+  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots,
+} from './model.js';
+
+const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
+
+export class Grid {
+  constructor(root, { onTap, onSelect }) {
+    this.root = root;
+    this.onTap = onTap;
+    this.onSelect = onSelect;
+    this.song = null;
+    this.selected = null;
+    this.now = null;
+    root.addEventListener('pointerdown', (e) => {
+      const cell = e.target.closest('.cell');
+      if (!cell) return;
+      const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
+      const r = slot.getBoundingClientRect();
+      this.onTap(r.left + r.width / 2, r.top + r.height / 2, 1);
+      cell.classList.add('pressed');
+      const up = () => { cell.classList.remove('pressed'); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointerup', up);
+    });
+    root.addEventListener('click', (e) => {
+      const cell = e.target.closest('.cell');
+      if (cell) this.onSelect(Number(cell.dataset.beat));
+    });
+  }
+
+  render(song) {
+    this.song = song;
+    const perRow = song.beatsPerRow;
+    const rows = Math.ceil(song.beats.length / perRow);
+    const frag = document.createDocumentFragment();
+    for (let r = 0; r < rows; r++) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const firstBar = (r * perRow) / BEATS_PER_BAR;
+      const barsInRow = perRow / BEATS_PER_BAR;
+      const head = document.createElement('div');
+      head.className = 'row-head';
+      head.textContent = String(firstBar + 1);
+      row.append(head);
+      const bars = document.createElement('div');
+      bars.className = 'bars';
+      bars.style.setProperty('--bars', barsInRow);
+      for (let b = 0; b < barsInRow; b++) {
+        const bar = firstBar + b;
+        if (bar * BEATS_PER_BAR >= song.beats.length) break;
+        const barEl = document.createElement('div');
+        barEl.className = `bar ${bar % 2 ? 'bar-b' : 'bar-a'}`;
+        for (let k = 0; k < BEATS_PER_BAR; k++) {
+          const i = bar * BEATS_PER_BAR + k;
+          if (i >= song.beats.length) break;
+          barEl.append(this.cell(i));
+        }
+        bars.append(barEl);
+      }
+      row.append(bars);
+      frag.append(row);
+    }
+    this.root.replaceChildren(frag);
+    this.cells = Array.from(this.root.querySelectorAll('.cell'));
+    if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
+  }
+
+  cell(i) {
+    const beat = this.song.beats[i];
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'cell';
+    el.dataset.beat = i;
+    if (i % BEATS_PER_BAR === 0) el.classList.add('downbeat');
+    this.fill(el, beat);
+    return el;
+  }
+
+  fill(el, beat) {
+    const n = beat.slots.length;
+    el.style.setProperty('--fill', filledCount(beat));
+    const surface = document.createElement('span');
+    surface.className = 'surface';
+    surface.dataset.n = Math.min(n, 6);
+    beat.slots.forEach((tok, k) => {
+      const s = document.createElement('span');
+      s.className = 'slot';
+      s.dataset.k = k;
+      if (!tok) s.classList.add('rest');
+      else {
+        s.textContent = tok.t;
+        if (tok.j) s.classList.add('join');
+        if (isLatin(tok.t) && tok.t.length > 3) s.classList.add('long');
+      }
+      surface.append(s);
+    });
+    el.replaceChildren(surface);
+    el.setAttribute('aria-label', `第 ${Math.floor(Number(el.dataset.beat) / BEATS_PER_BAR) + 1} 小節第 ${(Number(el.dataset.beat) % BEATS_PER_BAR) + 1} 拍 ${beatToText(beat) || '空'}`);
+  }
+
+  update(i) {
+    const el = this.cells[i];
+    if (el) this.fill(el, this.song.beats[i]);
+    if (this.now && this.now.beat === i) this.setNow(this.now, true);
+  }
+
+  select(i) {
+    if (this.selected !== null) this.cells[this.selected]?.classList.remove('sel');
+    this.selected = i;
+    if (i !== null) this.cells[i]?.classList.add('sel');
+  }
+
+  // Light up the beat and slot being heard. Returns the slot element when it changed.
+  setNow(loc, force = false) {
+    const same = loc && this.now && loc.beat === this.now.beat && loc.slot === this.now.slot;
+    if (same && !force) return null;
+    if (this.now) {
+      const old = this.cells[this.now.beat];
+      old?.classList.remove('now');
+      old?.querySelector('.slot.on')?.classList.remove('on');
+    }
+    this.now = loc;
+    if (!loc) return null;
+    const el = this.cells[loc.beat];
+    if (!el) return null;
+    el.classList.add('now');
+    const slot = el.querySelectorAll('.slot')[loc.slot];
+    slot?.classList.add('on');
+    return slot || null;
+  }
+
+  cellEl(i) {
+    return this.cells[i];
+  }
+}
+
+function nearestSlot(cell, x) {
+  const slots = Array.from(cell.querySelectorAll('.slot'));
+  let best = slots[0];
+  let bestD = Infinity;
+  for (const s of slots) {
+    const r = s.getBoundingClientRect();
+    const d = Math.abs(r.left + r.width / 2 - x);
+    if (d < bestD) { best = s; bestD = d; }
+  }
+  return best;
+}
+
+// Floating editor for one beat: type the syllables, pick how many slots the beat has.
+export class Editor {
+  constructor(el, { onChange, onMove, onClose }) {
+    this.el = el;
+    this.onChange = onChange;
+    this.onMove = onMove;
+    this.onClose = onClose;
+    this.where = el.querySelector('.ed-where');
+    this.input = el.querySelector('.ed-text');
+    this.chips = el.querySelector('.ed-chips');
+    this.i = null;
+    this.n = 1;
+    this.composing = false;
+
+    for (const n of SLOT_CHOICES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = n;
+      b.dataset.n = n;
+      b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the text box
+      b.addEventListener('click', () => { this.n = n; this.apply(); });
+      this.chips.append(b);
+    }
+
+    this.input.addEventListener('compositionstart', () => { this.composing = true; });
+    this.input.addEventListener('compositionend', () => { this.composing = false; this.apply(); });
+    this.input.addEventListener('input', (e) => { if (!e.isComposing && !this.composing) this.apply(); });
+    this.input.addEventListener('keydown', (e) => {
+      if (e.isComposing || this.composing || e.keyCode === 229) return;
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        this.onMove(this.i + (e.shiftKey ? -1 : 1));
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.onClose();
+      } else if (/^[1-8]$/.test(e.key) && e.altKey) {
+        e.preventDefault();
+        this.n = Number(e.key);
+        this.apply();
+      }
+    });
+  }
+
+  open(i, beat, anchor) {
+    this.i = i;
+    this.n = beat.slots.length;
+    this.where.textContent = `第 ${Math.floor(i / BEATS_PER_BAR) + 1} 小節 · 第 ${(i % BEATS_PER_BAR) + 1} 拍`;
+    this.input.value = beatToText(beat);
+    this.el.hidden = false;
+    this.refreshChips(beat);
+    this.place(anchor);
+    this.input.focus({ preventScroll: true });
+    this.input.select();
+  }
+
+  place(anchor) {
+    const r = anchor.getBoundingClientRect();
+    const w = this.el.offsetWidth;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    this.el.style.left = `${left + window.scrollX}px`;
+    this.el.style.top = `${r.bottom + window.scrollY + 14}px`;
+    const arrow = r.left + r.width / 2 - left;
+    this.el.style.setProperty('--arrow', `${Math.min(Math.max(arrow, 20), w - 20)}px`);
+  }
+
+  apply() {
+    if (this.i === null) return;
+    const beat = beatFromText(this.input.value, this.n);
+    this.n = beat.slots.length;
+    this.refreshChips(beat);
+    this.onChange(this.i, beat);
+  }
+
+  refreshChips(beat) {
+    const min = minSlots(beat);
+    for (const b of this.chips.children) {
+      const n = Number(b.dataset.n);
+      b.disabled = n < min;
+      b.classList.toggle('on', n === beat.slots.length);
+    }
+  }
+
+  close() {
+    this.el.hidden = true;
+    this.i = null;
+  }
+
+  get isOpen() {
+    return !this.el.hidden;
+  }
+}

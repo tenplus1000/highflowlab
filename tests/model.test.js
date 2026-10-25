@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  tokenize, beatFromText, beatToText, setSlotCount, minSlots, newSong, locate,
+  beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, barsToCover, withBars,
+  normalizeSong,
+} from '../src/model.js';
+
+const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
+
+test('each Han character is one syllable', () => {
+  assert.deepEqual(texts(tokenize('看到海邊')), ['看', '到', '海', '邊']);
+});
+
+test('Latin words are one syllable unless split with a hyphen', () => {
+  const toks = tokenize('Gonna Oh-yeah');
+  assert.deepEqual(texts(toks), ['Gonna', 'Oh', 'yeah']);
+  assert.equal(toks[1].j, true);
+  assert.equal(toks[2].j, false);
+});
+
+test('a bopomofo run up to its tone mark is one syllable', () => {
+  assert.deepEqual(texts(tokenize('走ㄉㄧㄡˇ跳')), ['走', 'ㄉㄧㄡˇ', '跳']);
+  assert.deepEqual(texts(tokenize('ㄟˊ門')), ['ㄟˊ', '門']);
+});
+
+test('punctuation sticks to the syllable before it', () => {
+  assert.deepEqual(texts(tokenize('Hä? Sprichst')), ['Hä?', 'Sprichst']);
+  assert.deepEqual(texts(tokenize('哈，好')), ['哈，', '好']);
+});
+
+test('underscore is a rest and slash forces a break', () => {
+  assert.deepEqual(texts(tokenize('_今年')), ['_', '今', '年']);
+  assert.deepEqual(texts(tokenize('ab/cd')), ['ab', 'cd']);
+});
+
+test('beatFromText pads to the chosen subdivision and grows past it', () => {
+  assert.equal(beatFromText('今年', 4).slots.length, 4);
+  assert.equal(beatFromText('路燈才會亮', 2).slots.length, 5);
+  assert.equal(beatFromText('', 3).slots.length, 3);
+  assert.equal(beatFromText('過_', 1).slots.length, 2);
+});
+
+test('beatToText round-trips', () => {
+  for (const s of ['看到海邊', 'Ex-plain 那', '_今年', 'Gonna Oh-', 'ㄉㄧㄡˇ跳', 'Do you know']) {
+    assert.equal(beatToText(beatFromText(s, 1)), s);
+  }
+});
+
+test('subdivision cannot drop a syllable', () => {
+  const b = beatFromText('今_年', 6);
+  assert.equal(minSlots(b), 3);
+  assert.equal(setSlotCount(b, 1).slots.length, 3);
+  assert.equal(setSlotCount(b, 8).slots.length, 8);
+});
+
+test('timing follows bpm and offset', () => {
+  const song = { ...newSong({ bpm: 120 }), offset: 1 };
+  song.beats[1] = beatFromText('ab cd', 1);
+  assert.equal(beatStart(song, 0), 1);
+  assert.equal(beatStart(song, 2), 2);
+  assert.equal(slotStart(song, 1, 1), 1.75);
+  assert.deepEqual(locate(song, 1.8), { beat: 1, slot: 1 });
+  assert.equal(locate(song, 0.5), null);
+});
+
+test('one bar becomes one line of the four-beat draft', () => {
+  const song = newSong({ bars: 2 });
+  song.beats[0] = beatFromText('因為你說', 4);
+  song.beats[1] = beatFromText('兩次', 2);
+  song.beats[3] = beatFromText('Ah-', 1);
+  song.beats[4] = beatFromText('yeah 今年', 3);
+  assert.equal(barToLine(song, 0), '因為你說兩次 Ah');
+  assert.equal(toFourBeatDraft(song), '因為你說兩次 Ah\nyeah 今年');
+});
+
+test('bpm is read from a file name', () => {
+  assert.equal(bpmFromName('1022 140 Fest.wav'), 140);
+  assert.equal(bpmFromName('0503 Emaj 140 Sonntag.wav'), 140);
+  assert.equal(bpmFromName('beat.wav'), null);
+});
+
+test('bars to cover a track, keeping filled beats', () => {
+  const song = newSong({ bpm: 120, bars: 1 });
+  assert.equal(barsToCover(song, 4), 2);
+  song.beats[3] = beatFromText('a', 1);
+  assert.equal(withBars(song, 0).beats.length, 4);
+  assert.equal(withBars(song, 3).beats.length, 12);
+});
+
+test('normalizeSong repairs bad input', () => {
+  const s = normalizeSong({ bpm: 'x', beatsPerRow: 7, beats: [{ slots: [{ t: '我' }, 5] }] });
+  assert.equal(s.bpm, 90);
+  assert.equal(s.beatsPerRow, 8);
+  assert.equal(s.beats.length, 4);
+  assert.deepEqual(s.beats[0].slots, [{ t: '我', j: false }, null]);
+});

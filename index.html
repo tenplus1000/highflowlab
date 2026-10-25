@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>highflowlab · 學院派饒舌寫歌器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%223%22 y=%227%22 width=%2212%22 height=%2210%22 rx=%223%22 fill=%22%2362e3cc%22/%3E%3Crect x=%2217%22 y=%227%22 width=%2212%22 height=%2210%22 rx=%223%22 fill=%22%231a3431%22/%3E%3Crect x=%223%22 y=%2219%22 width=%2212%22 height=%2210%22 rx=%223%22 fill=%22%231b2b36%22/%3E%3Crect x=%2217%22 y=%2219%22 width=%2212%22 height=%2210%22 rx=%223%22 fill=%22%2362e3cc%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="water" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="brand">
+    <span class="logo">high<b>flow</b>lab</span>
+    <span class="sub">學院派饒舌寫歌器</span>
+  </div>
+  <input id="title" class="title-input" placeholder="歌名" autocomplete="off" spellcheck="false">
+  <div class="top-actions">
+    <button type="button" class="btn ghost" id="import">開啟</button>
+    <button type="button" class="btn ghost" id="export">存成檔案</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<section class="deck">
+  <div class="panel transport">
+    <button type="button" id="play" class="play" aria-label="播放／停止（空白鍵）">
+      <span class="play-icon"></span>
+    </button>
+    <div class="play-meta">
+      <span class="label">空白鍵播放</span>
+      <span id="play-from" class="play-from">從頭</span>
+    </div>
+
+    <div class="field">
+      <span class="label">BPM</span>
+      <div class="stepper">
+        <button type="button" id="bpm-down" class="step" aria-label="慢一點">−</button>
+        <input id="bpm" inputmode="decimal" autocomplete="off" aria-label="BPM">
+        <button type="button" id="bpm-up" class="step" aria-label="快一點">+</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="label">每列幾拍</span>
+      <div id="rows" class="seg"></div>
+    </div>
+
+    <div class="field mixer">
+      <span class="label">聲音</span>
+      <div class="mix-row">
+        <button type="button" id="click-on" class="toggle on">節拍器</button>
+        <input type="range" id="click-vol" min="0" max="1" step="0.01" value="0.6" aria-label="節拍器音量">
+      </div>
+      <div class="mix-row">
+        <button type="button" id="beat-on" class="toggle on">Beat</button>
+        <input type="range" id="beat-vol" min="0" max="1" step="0.01" value="0.9" aria-label="Beat 音量">
+      </div>
+    </div>
+  </div>
+
+  <div class="panel track" id="track">
+    <div class="track-head">
+      <div class="track-file">
+        <button type="button" class="btn" id="beat-pick">選 beat</button>
+        <span id="beat-name" class="beat-name">把 beat 拖進來，或按左邊選檔案</span>
+        <span id="beat-len" class="beat-len"></span>
+        <input type="file" id="beat-file" accept="audio/*" hidden>
+      </div>
+      <div class="offset">
+        <span class="label">第一拍</span>
+        <span id="offset" class="offset-val">0 ms</span>
+      </div>
+    </div>
+    <canvas id="wave-all" class="wave wave-all"></canvas>
+    <canvas id="wave-zoom" class="wave wave-zoom"></canvas>
+    <div class="nudges">
+      <button type="button" class="btn small" data-nudge="-1b">−1 拍</button>
+      <button type="button" class="btn small" data-nudge="-10">−10ms</button>
+      <button type="button" class="btn small" data-nudge="-1">−1ms</button>
+      <button type="button" class="btn small" data-nudge="1">+1ms</button>
+      <button type="button" class="btn small" data-nudge="10">+10ms</button>
+      <button type="button" class="btn small" data-nudge="1b">+1 拍</button>
+      <button type="button" class="btn small ghost" id="onset">對到第一個聲音</button>
+    </div>
+    <p class="track-tip">拖上面整條或下面的放大圖，把亮線對到第一拍。</p>
+  </div>
+</section>
+
+<main id="grid" class="grid" aria-label="格子"></main>
+
+<div class="grid-foot">
+  <span id="bars-count" class="label"></span>
+  <button type="button" class="btn" id="add-bars">＋ 4 小節</button>
+</div>
+
+<section class="panel draft">
+  <div class="draft-head">
+    <h2>四拍稿</h2>
+    <button type="button" class="btn small" id="copy-draft">複製</button>
+  </div>
+  <pre id="draft"></pre>
+</section>
+
+<div id="editor" class="editor" hidden>
+  <div class="ed-where"></div>
+  <input class="ed-text" autocomplete="off" spellcheck="false" aria-label="這一拍的詞">
+  <div class="ed-row">
+    <span class="label">拆成</span>
+    <div class="ed-chips"></div>
+  </div>
+  <p class="ed-hint"><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

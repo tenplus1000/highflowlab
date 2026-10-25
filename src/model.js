@@ -1,0 +1,231 @@
+// Song model: pure functions, no DOM, no audio.
+//
+// A song is a list of beats (4/4, so four beats make a bar). Each beat is split
+// into slots; a slot holds one syllable token or null (a rest).
+// Token: { t: text, j: joinsNext } — joinsNext marks a word split across slots ("Ex-plain").
+
+export const BEATS_PER_BAR = 4;
+export const ROW_CHOICES = [4, 8, 16];
+export const SLOT_CHOICES = [1, 2, 3, 4, 5, 6, 8];
+
+export function emptyBeat(n = 1) {
+  return { slots: Array(n).fill(null) };
+}
+
+export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
+  return {
+    version: 1,
+    title: '',
+    bpm,
+    offset: 0,
+    beatsPerRow,
+    beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
+  };
+}
+
+// ---------- syllables ----------
+
+const HAN = /[㐀-鿿豈-﫿\u{20000}-\u{2ffff}々〇]/u;
+const KANA = /[぀-ヿ]/;
+const BOPO = /[ㄅ-ㄯㆠ-ㆿ]/;
+const TONE = /[ˊˇˋ˙]/;
+const PUNCT = /[\p{P}\p{S}]/u;
+
+function isWordy(token) {
+  const c = Array.from(token.t)[0] || '';
+  return !(HAN.test(c) || KANA.test(c) || BOPO.test(c));
+}
+
+// Text → tokens. Rules:
+//   each Han / kana character is one syllable
+//   a run of bopomofo up to its tone mark is one syllable (ㄉㄧㄡˇ)
+//   a Latin word is one syllable unless split with "-" (Ex-plain)
+//   "_" is a rest, "/" forces a break, punctuation sticks to the syllable before it
+export function tokenize(text) {
+  const out = [];
+  let word = '';
+  let bopo = '';
+  const flushWord = (join = false) => {
+    if (word) out.push({ t: word, j: join });
+    word = '';
+  };
+  const flushBopo = () => {
+    if (bopo) out.push({ t: bopo, j: false });
+    bopo = '';
+  };
+  const flush = () => { flushWord(); flushBopo(); };
+  const attach = (c) => {
+    const last = out[out.length - 1];
+    if (last) last.t += c;
+  };
+
+  for (const c of Array.from(text || '')) {
+    if (/\s/.test(c) || c === '/') { flush(); continue; }
+    if (c === '_') { flush(); out.push(null); continue; }
+    if (c === '-' && word) { flushWord(true); continue; }
+    if (BOPO.test(c)) { flushWord(); bopo += c; continue; }
+    if (TONE.test(c)) {
+      if (bopo) { bopo += c; flushBopo(); } else attach(c);
+      continue;
+    }
+    if (HAN.test(c) || KANA.test(c)) { flush(); out.push({ t: c, j: false }); continue; }
+    if (PUNCT.test(c) && c !== "'" && c !== '’') {
+      if (word) word += c;
+      else { flushBopo(); attach(c); }
+      continue;
+    }
+    flushBopo();
+    word += c;
+  }
+  flush();
+  return out;
+}
+
+export function filledCount(beat) {
+  return beat.slots.filter(Boolean).length;
+}
+
+// The smallest number of slots that keeps every syllable (trailing rests can go).
+export function minSlots(beat) {
+  let last = -1;
+  beat.slots.forEach((s, i) => { if (s) last = i; });
+  return Math.max(last + 1, 1);
+}
+
+// Text typed for one beat → beat. `n` is the subdivision the writer chose;
+// it grows if the text has more syllables than that.
+export function beatFromText(text, n = 1) {
+  const tokens = tokenize(text);
+  const size = Math.max(n, tokens.length, 1);
+  return { slots: [...tokens, ...Array(size - tokens.length).fill(null)] };
+}
+
+// Beat → editable text (inverse of beatFromText, trailing rests dropped).
+export function beatToText(beat) {
+  const slots = beat.slots.slice(0, minSlots(beat));
+  if (!slots.some(Boolean)) return '';
+  let s = '';
+  let prev = null;
+  for (const tok of slots) {
+    if (tok === null) { s += '_'; prev = null; continue; }
+    if (prev && !prev.j && (isWordy(prev) || isWordy(tok))) s += ' ';
+    s += tok.t + (tok.j ? '-' : '');
+    prev = tok;
+  }
+  return s;
+}
+
+export function setSlotCount(beat, n) {
+  const size = Math.max(n, minSlots(beat));
+  const slots = beat.slots.slice(0, size);
+  while (slots.length < size) slots.push(null);
+  return { slots };
+}
+
+// ---------- time ----------
+
+export function secPerBeat(song) {
+  return 60 / song.bpm;
+}
+
+export function beatStart(song, i) {
+  return song.offset + i * secPerBeat(song);
+}
+
+export function slotStart(song, i, k) {
+  return beatStart(song, i) + (k * secPerBeat(song)) / song.beats[i].slots.length;
+}
+
+export function songEnd(song) {
+  return beatStart(song, song.beats.length);
+}
+
+// Seconds on the beat track → { beat, slot }, or null outside the grid.
+export function locate(song, t) {
+  const x = (t - song.offset) / secPerBeat(song);
+  if (x < 0) return null;
+  const beat = Math.floor(x);
+  if (beat >= song.beats.length) return null;
+  const n = song.beats[beat].slots.length;
+  const slot = Math.min(n - 1, Math.floor((x - beat) * n));
+  return { beat, slot };
+}
+
+export function barsToCover(song, seconds) {
+  const span = seconds - song.offset;
+  if (span <= 0) return 0;
+  return Math.ceil(span / (secPerBeat(song) * BEATS_PER_BAR));
+}
+
+export function withBars(song, bars) {
+  const want = bars * BEATS_PER_BAR;
+  const beats = song.beats.slice(0, Math.max(want, lastFilledBeat(song) + 1));
+  while (beats.length < want) beats.push(emptyBeat());
+  // keep whole bars
+  while (beats.length % BEATS_PER_BAR) beats.push(emptyBeat());
+  return { ...song, beats };
+}
+
+export function lastFilledBeat(song) {
+  for (let i = song.beats.length - 1; i >= 0; i--) if (filledCount(song.beats[i])) return i;
+  return -1;
+}
+
+// "1022 140 Fest.wav" → 140
+export function bpmFromName(name) {
+  const nums = String(name).replace(/\.[^.]+$/, '').match(/\d+(\.\d+)?/g) || [];
+  for (const n of nums) {
+    const v = Number(n);
+    if (v >= 60 && v <= 200) return v;
+  }
+  return null;
+}
+
+// ---------- the four-beat draft (one line = one bar) ----------
+
+export function barToLine(song, bar) {
+  let s = '';
+  let prev = null;
+  for (let b = bar * BEATS_PER_BAR; b < (bar + 1) * BEATS_PER_BAR && b < song.beats.length; b++) {
+    for (const tok of song.beats[b].slots) {
+      if (tok === null) { s += ' '; prev = null; continue; }
+      if (prev && !prev.j && (isWordy(prev) || isWordy(tok))) s += ' ';
+      s += tok.t;
+      prev = tok;
+    }
+  }
+  return s.replace(/\s+$/, '');
+}
+
+export function toFourBeatDraft(song) {
+  const bars = Math.ceil(song.beats.length / BEATS_PER_BAR);
+  const lines = [];
+  for (let i = 0; i < bars; i++) lines.push(barToLine(song, i));
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join('\n');
+}
+
+// ---------- load / validate ----------
+
+export function normalizeSong(obj) {
+  const base = newSong();
+  if (!obj || typeof obj !== 'object') return base;
+  const bpm = Number(obj.bpm);
+  const song = {
+    version: 1,
+    title: typeof obj.title === 'string' ? obj.title : '',
+    bpm: bpm >= 20 && bpm <= 400 ? bpm : base.bpm,
+    offset: Number.isFinite(Number(obj.offset)) ? Math.max(0, Number(obj.offset)) : 0,
+    beatsPerRow: ROW_CHOICES.includes(obj.beatsPerRow) ? obj.beatsPerRow : base.beatsPerRow,
+    beats: Array.isArray(obj.beats) ? obj.beats.map(cleanBeat) : base.beats,
+  };
+  if (!song.beats.length) song.beats = base.beats;
+  while (song.beats.length % BEATS_PER_BAR) song.beats.push(emptyBeat());
+  return song;
+}
+
+function cleanBeat(b) {
+  const slots = Array.isArray(b?.slots) ? b.slots : [];
+  const clean = slots.map((s) => (s && typeof s.t === 'string' && s.t ? { t: s.t, j: !!s.j } : null));
+  return { slots: clean.length ? clean : [null] };
+}
