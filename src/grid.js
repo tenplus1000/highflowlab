@@ -122,7 +122,7 @@ export class Grid {
         tag.classList.add('dragging');
       }
       ghost.style.transform = `translate(${ev.clientX - 14}px, ${ev.clientY - 14}px)`;
-      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell') || null;
+      const target = this.beatUnder(ev.clientX, ev.clientY);
       if (target !== over) {
         over?.classList.remove('tag-target');
         target?.classList.add('tag-target');
@@ -150,6 +150,31 @@ export class Grid {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  // The cell a label lands on: only left-right matters, on the row of words nearest the
+  // pointer (the label strip above a row counts as that row).
+  beatUnder(x, y) {
+    const hit = document.elementFromPoint(x, y)?.closest('.cell');
+    if (hit) return hit;
+    let row = null;
+    let best = Infinity;
+    for (const el of this.root.querySelectorAll('.row:not(.rest-row)')) {
+      const r = el.getBoundingClientRect();
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      // the label strip sits above its row, so being just above a row is closer than just below one
+      const score = y < r.top ? d * 0.6 : d;
+      if (score < best) { best = score; row = el; }
+    }
+    if (!row || best > 120) return null;
+    let cell = null;
+    best = Infinity;
+    for (const el of row.querySelectorAll('.cell')) {
+      const r = el.getBoundingClientRect();
+      const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (d < best) { best = d; cell = el; }
+    }
+    return cell;
   }
 
   render(song) {
