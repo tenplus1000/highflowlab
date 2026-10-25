@@ -648,9 +648,10 @@ document.addEventListener('keydown', (e) => {
   // one picked cell, editor closed: ←/→ move, ↑/↓ or a digit set how many slots, Enter opens it
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size === 1 && !editor.isOpen) {
     const i = [...picked][0];
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const code = e.code;   // physical key: still right when an input method is on
+    if (code === 'ArrowLeft' || code === 'ArrowRight') {
       e.preventDefault();
-      const dir = e.key === 'ArrowLeft' ? -1 : 1;
+      const dir = code === 'ArrowLeft' ? -1 : 1;
       let j = i + dir;
       while (j >= 0 && j < song.beats.length && !grid.cells[j]) j += dir;
       if (j >= 0 && j < song.beats.length) pickOne(j);
@@ -658,9 +659,10 @@ document.addEventListener('keydown', (e) => {
     }
     const k = SLOT_CHOICES.indexOf(song.beats[i].slots.length);
     let n = null;
-    if (e.key === 'ArrowUp') n = SLOT_CHOICES[Math.min((k < 0 ? 0 : k) + 1, SLOT_CHOICES.length - 1)];
-    if (e.key === 'ArrowDown') n = SLOT_CHOICES[Math.max((k < 0 ? 0 : k) - 1, 0)];
-    if (/^[1-8]$/.test(e.key) && SLOT_CHOICES.includes(Number(e.key))) n = Number(e.key);
+    if (code === 'ArrowUp') n = SLOT_CHOICES[Math.min((k < 0 ? 0 : k) + 1, SLOT_CHOICES.length - 1)];
+    if (code === 'ArrowDown') n = SLOT_CHOICES[Math.max((k < 0 ? 0 : k) - 1, 0)];
+    const digit = /^(Digit|Numpad)([1-8])$/.exec(code);
+    if (digit) n = Number(digit[2]);
     if (n !== null) {
       e.preventDefault();
       if (n < minSlots(song.beats[i])) { toast(`這一拍有 ${minSlots(song.beats[i])} 個音節，至少要拆 ${minSlots(song.beats[i])} 格`); return; }
@@ -672,7 +674,7 @@ document.addEventListener('keydown', (e) => {
       }
       return;
     }
-    if (e.key === 'Enter') { e.preventDefault(); openEditor(i); return; }
+    if (code === 'Enter' || code === 'NumpadEnter') { e.preventDefault(); openEditor(i); return; }
     if (e.key === 'Escape') { picked = new Set(); grid.select(null); syncPicked(); return; }
   }
   if (e.code === 'Space' && !typing) {

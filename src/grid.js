@@ -402,18 +402,30 @@ export class Editor {
     this.input.addEventListener('compositionend', () => { this.composing = false; this.apply(); });
     this.input.addEventListener('input', (e) => { if (!e.isComposing && !this.composing) this.apply(); });
     this.input.addEventListener('keydown', (e) => {
-      if (e.isComposing || this.composing || e.keyCode === 229 || this.i === null) return;
+      if (e.isComposing || this.composing || this.i === null) return;
+      // e.code still names the key when an input method reports it as "Process" (keyCode 229)
+      const code = e.code;
+      const atEnd = this.input.selectionStart === this.input.value.length && this.input.selectionEnd === this.input.value.length;
+      const atStart = this.input.selectionStart === 0 && this.input.selectionEnd === 0;
+      if ((code === 'ArrowRight' && atEnd) || (code === 'ArrowLeft' && atStart)) {
+        e.preventDefault();
+        this.onMove(this.i + (code === 'ArrowLeft' ? -1 : 1));
+        return;
+      }
+      if (code === 'ArrowUp' || code === 'ArrowDown') {
+        e.preventDefault();
+        const k = SLOT_CHOICES.indexOf(this.n);
+        const next = SLOT_CHOICES[Math.min(Math.max((k < 0 ? 0 : k) + (code === 'ArrowUp' ? 1 : -1), 0), SLOT_CHOICES.length - 1)];
+        if (next >= minSlots(beatFromText(this.input.value, 1))) { this.n = next; this.apply(); }
+        return;
+      }
+      if (e.keyCode === 229) return;
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
         this.onMove(this.i + (e.shiftKey ? -1 : 1));
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.onClose();
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const k = SLOT_CHOICES.indexOf(this.n);
-        const next = SLOT_CHOICES[Math.min(Math.max((k < 0 ? 0 : k) + (e.key === 'ArrowUp' ? 1 : -1), 0), SLOT_CHOICES.length - 1)];
-        if (next >= minSlots(beatFromText(this.input.value, 1))) { this.n = next; this.apply(); }
       } else if (/^[1-8]$/.test(e.key) && e.altKey) {
         e.preventDefault();
         this.n = Number(e.key);
