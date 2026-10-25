@@ -410,8 +410,9 @@ function nearestSlot(cell, x) {
 
 // Floating editor for one beat: type the syllables, pick how many slots the beat has.
 export class Editor {
-  constructor(el, { onChange, onMove, onClose, onInsert }) {
+  constructor(el, { onChange, onMove, onClose, onInsert, onStep }) {
     this.el = el;
+    this.onStep = onStep;
     this.onInsert = onInsert;
     this.onChange = onChange;
     this.onMove = onMove;
@@ -449,6 +450,10 @@ export class Editor {
     }
     const syncCounts = () => { counts.forEach((b, k) => b.classList.toggle('on', k + 1 === this.insN)); };
     syncCounts();
+    for (const b of el.querySelectorAll('.step-word button')) {
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => { if (this.i !== null) this.onStep(this.i, Number(b.dataset.dir)); });
+    }
     for (const b of el.querySelectorAll('.ins-mode button')) {
       b.addEventListener('pointerdown', (e) => e.preventDefault());
       b.addEventListener('click', () => { if (this.i !== null) this.onInsert(this.i, this.insN, b.dataset.mode); });
@@ -461,6 +466,11 @@ export class Editor {
       if (e.isComposing || this.composing || this.i === null) return;
       // e.code still names the key when an input method reports it as "Process" (keyCode 229)
       const code = e.code;
+      if (e.altKey && (code === 'ArrowLeft' || code === 'ArrowRight')) {
+        e.preventDefault();
+        this.onStep(this.i, code === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
       const atEnd = this.input.selectionStart === this.input.value.length && this.input.selectionEnd === this.input.value.length;
       const atStart = this.input.selectionStart === 0 && this.input.selectionEnd === 0;
       if ((code === 'ArrowRight' && atEnd) || (code === 'ArrowLeft' && atStart)) {

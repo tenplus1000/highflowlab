@@ -509,6 +509,25 @@ export function insertBeats(song, at, n, mode = 'section') {
   return { ...song, beats, markers, rests };
 }
 
+// One syllable steps into the neighbouring beat: dir -1 sends beat i's first syllable to the
+// end of beat i-1, dir +1 sends its last syllable to the front of beat i+1. Both beats change
+// their number of slots to fit; a beat left with no syllable becomes one empty slot.
+export function stepSyllable(song, i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= song.beats.length || !song.beats[i]) return null;
+  const from = song.beats[i].slots.slice();
+  const k = dir < 0 ? from.findIndex(Boolean) : from.length - 1 - [...from].reverse().findIndex(Boolean);
+  if (k < 0 || !from[k]) return null;
+  const tok = from[k];
+  from.splice(k, 1);
+  const to = song.beats[j].slots.filter((x, n, all) => all.some(Boolean));   // an empty beat takes just the syllable
+  if (dir < 0) to.push(tok); else to.unshift(tok);
+  const beats = song.beats.slice();
+  beats[i] = { slots: from.some(Boolean) ? from : [null] };
+  beats[j] = { slots: to };
+  return { ...song, beats };
+}
+
 // Move a section label to another track beat.
 export function moveMarker(song, from, to) {
   const m = (song.markers || []).find((x) => x.beat === from);

@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker,
+  insertBeats, moveMarker, stepSyllable,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -246,4 +246,20 @@ test('pushing the whole song moves later parts by whole bars', () => {
 test('a section label moves to another beat', () => {
   const s = { ...newSong(), markers: [{ beat: 4, name: 'Hook' }, { beat: 8, name: 'V2' }] };
   assert.deepEqual(moveMarker(s, 4, 9).markers, [{ beat: 8, name: 'V2' }, { beat: 9, name: 'Hook' }]);
+});
+
+test('a syllable steps into the next beat and both beats resize', () => {
+  const s = newSong({ bars: 1 });
+  s.beats = ['小雨', '又落下', '停了', ''].map((t) => beatFromText(t));
+  const show = (x) => x.beats.map((b) => b.slots.map((t) => (t ? t.t : '_')).join('')).join(' | ');
+  const a = stepSyllable(s, 1, -1);
+  assert.equal(show(a), '小雨又 | 落下 | 停了 | _');
+  const b = stepSyllable(a, 2, -1);
+  assert.equal(show(b), '小雨又 | 落下停 | 了 | _');
+  assert.equal(show(stepSyllable(b, 2, 1)), '小雨又 | 落下停 | _ | 了');   // into an empty beat
+  assert.equal(stepSyllable(s, 3, 1), null);                                  // nothing to move
+  assert.equal(stepSyllable(s, 0, -1), null);                                 // no beat before the first
+  const rest = { ...s, beats: [beatFromText('_還得'), beatFromText('走')] };
+  assert.equal(show(stepSyllable(rest, 0, -1) || rest), show(rest));
+  assert.equal(show(stepSyllable(rest, 1, -1)), '_還得走 | _');
 });

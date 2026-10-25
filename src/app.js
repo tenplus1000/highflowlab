@@ -1,7 +1,7 @@
 import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
-  addMarker, renameMarker, removeMarker, insertBeats, moveMarker, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
+  addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
   gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount,
 } from './model.js';
 import { Transport } from './audio.js';
@@ -158,6 +158,7 @@ const editor = new Editor($('#editor'), {
       setTimeout(() => editor.isOpen && editor.place(grid.cellEl(i)), 350);
     }
   },
+  onStep: (i, dir) => stepWord(i, dir),
   onClose: () => {
     const i = editor.i;
     closeEditor();
@@ -227,6 +228,20 @@ function pasteCells() {
   changed();
   syncPicked();
   toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）`);
+}
+
+function stepWord(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= song.beats.length || restAt(song, Math.floor(j / BEATS_PER_BAR))) { toast('那一邊沒有可以站的拍'); return; }
+  const next = stepSyllable(song, i, dir);
+  if (!next) { toast('這一拍沒有字可以移'); return; }
+  remember();
+  const reopen = editor.isOpen;
+  song = next;
+  grid.update(i);
+  grid.update(j);
+  changed(false);
+  if (reopen) openEditor(i);
 }
 
 function moveLabel(from, to) {
@@ -710,6 +725,12 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
     redo();
+  }
+  // Alt+←/→ on one picked cell: its first/last syllable steps into the beat next to it
+  if (!typing && e.altKey && !e.ctrlKey && picked.size === 1 && !editor.isOpen && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    e.preventDefault();
+    stepWord([...picked][0], e.code === 'ArrowLeft' ? -1 : 1);
+    return;
   }
   // one picked cell, editor closed: ←/→ move, ↑/↓ or a digit set how many slots, Enter opens it
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size === 1 && !editor.isOpen) {
