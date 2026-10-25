@@ -6,7 +6,7 @@
 
 export const BEATS_PER_BAR = 4;
 export const ROW_CHOICES = [4, 8, 16];
-export const SLOT_CHOICES = [1, 2, 3, 4, 5, 6, 8];
+export const SLOT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export function emptyBeat(n = 1) {
   return { slots: Array(n).fill(null) };
