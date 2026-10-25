@@ -5,7 +5,7 @@ import {
   beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, trackBars, withBars, setRange,
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
-  addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft,
+  addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -199,4 +199,19 @@ test('importing a draft fills bars and adds labels', () => {
   assert.equal(r.song.beats.length, 20);
   assert.equal(r.song.beats[8].slots[0].t, '今');
   assert.deepEqual(r.song.markers.map((m) => [m.beat, m.name]), [[8, 'Hook'], [16, 'V2']]);
+});
+
+test('the grid goes to the agent as text and its answer comes back in', () => {
+  let song = newSong({ bars: 3 });
+  song = addRest(song, 0, 0);
+  song = addMarker(song, 4, 'Hook');
+  song.beats[5] = beatFromText('_Uh', 2);
+  song.beats[7] = beatFromText('今年', 2);
+  assert.equal(gridText(song), '第 1–1 小節：無人聲\n[段落「Hook」從第 2 小節第 1 拍開始]\n2: _ | _Uh | _ | 今年\n3: _ | _ | _ | _');
+  const r = applyAgent(song, { bars: [{ bar: 3, beats: ['路要往', '哪裡', '走', 'Ex-plain'] }, { bar: 5, beats: ['a', '_', '_', '_'] }], markers: [{ bar: 3, beat: 1, name: 'V2' }], rests: [] });
+  assert.equal(r.bars, 2);
+  assert.equal(r.song.beats.length, 20);
+  assert.equal(beatToText(r.song.beats[8]), '路要往');
+  assert.equal(r.song.beats[11].slots.length, 2);
+  assert.ok(r.song.markers.some((m) => m.name === 'V2' && m.beat === 8));
 });

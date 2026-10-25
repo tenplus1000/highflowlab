@@ -27,6 +27,20 @@ python3 tools/serve.py 8130
 
 Songs and the last beat are kept in your browser (localStorage / IndexedDB).
 
+## The writing agent (optional)
+
+`tools/serve.py` also runs a small agent: paste a draft or type an instruction, and one
+Codex CLI turn reads the grid and rewrites the bars it should. Codex runs inside bubblewrap
+with every tool off. Turn it on with a `local.env` in the repo root (not committed):
+
+```
+HFL_CODEX_HOME=/path/to/a/codex/home   # a logged-in Codex home
+HFL_CODEX_MODEL=                        # optional
+HFL_CODEX_TIMEOUT=300                   # optional, seconds
+```
+
+Each call is logged to `data/agent-log.jsonl`.
+
 ## Test
 
 ```sh

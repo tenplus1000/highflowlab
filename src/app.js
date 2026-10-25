@@ -2,6 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, MARKER_PRESETS, parseDraft, importDraft, segments,
+  gridText, applyAgent,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -48,7 +49,7 @@ const grid = new Grid($('#grid'), {
       openEditor(i);
       setCue(gridToTrack(i));
     }
-    grid.setPicked(picked);
+    syncPicked();
   },
   onCue: (i) => setCue(gridToTrack(i)),
   onMarker: (beat, action, el) => {
@@ -68,7 +69,7 @@ const grid = new Grid($('#grid'), {
       picked = new Set(list.map((k) => k + d));
       closeEditor();
       changed();
-      grid.setPicked(picked);
+      syncPicked();
     } else {
       const moved = song.beats[from];
       song.beats[from] = song.beats[to];
@@ -77,7 +78,7 @@ const grid = new Grid($('#grid'), {
       grid.update(to);
       picked = new Set([to]);
       anchor = to;
-      grid.setPicked(picked);
+      syncPicked();
       changed(false);
     }
     water.drop(x, y, 1);
@@ -121,6 +122,18 @@ const editor = new Editor($('#editor'), {
 let picked = new Set();
 let anchor = null;
 
+function syncPicked() {
+  grid.setPicked(picked);
+  $('#pick-count').textContent = picked.size ? `選了 ${picked.size} 格` : '';
+  $('#pick-clear').disabled = !picked.size;
+}
+
+function pickAll() {
+  picked = new Set(grid.cells.map((el, i) => (el ? i : -1)).filter((i) => i >= 0));
+  closeEditor();
+  syncPicked();
+}
+
 function clearPicked() {
   const list = [...picked].filter((k) => song.beats[k] && song.beats[k].slots.some(Boolean));
   if (!list.length) return;
@@ -128,7 +141,7 @@ function clearPicked() {
   for (const k of list) { song.beats[k] = emptyBeat(); grid.update(k); }
   closeEditor();
   changed(false);
-  grid.setPicked(picked);
+  syncPicked();
   toast(`清掉 ${list.length} 格`);
 }
 
@@ -205,14 +218,14 @@ function closeEditor() {
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
-  if (!e.target.closest('.cell, #editor, .grid-foot, .toast') && picked.size) { picked = new Set(); grid.setPicked(picked); }
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast') && picked.size) { picked = new Set(); syncPicked(); }
 });
 
 // ---------- render & save ----------
 
 function renderGrid() {
   grid.render(song);
-  grid.setPicked(picked);
+  syncPicked();
   grid.setCue(inGrid(cueBeat()) ? Math.floor(trackToGrid(cueBeat())) : null);
   requestAnimationFrame(() => water.measure());
 }
@@ -537,6 +550,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && picked.size) { e.preventDefault(); clearPicked(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing) { e.preventDefault(); pickAll(); }
   if (e.key === 'Delete' && e.target.closest('#editor') && picked.size > 1) { e.preventDefault(); clearPicked(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
@@ -603,6 +617,64 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !pasteBox.hidden) pasteBox.hidden = true;
 });
 
+// ---------- writing agent ----------
+
+const agentLog = $('#agent-log');
+
+function say(kind, text) {
+  const el = document.createElement('div');
+  el.className = `msg ${kind}`;
+  el.textContent = text;
+  agentLog.append(el);
+  agentLog.scrollTop = agentLog.scrollHeight;
+  return el;
+}
+
+fetch('/api/agent').then((r) => r.json()).then((d) => {
+  $('#agent').classList.toggle('off', !d.available);
+  $('#agent-state').textContent = d.available ? '' : '這台沒有設定 Codex（local.env），agent 關著';
+}).catch(() => {
+  $('#agent').classList.add('off');
+  $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
+});
+
+let agentBusy = false;
+$('#agent-send').addEventListener('click', async () => {
+  const text = $('#agent-msg').value.trim();
+  if (!text || agentBusy) return;
+  agentBusy = true;
+  $('#agent-send').disabled = true;
+  say('me', text);
+  const wait = say('wait', 'Codex 在看格子');
+  // a pasted draft (several lines, or section headers) goes as lyrics; a short line is an instruction
+  const looksLikeDraft = text.split('\n').length >= 4 || /^(hook|verse|v\d|pre-?hook)/im.test(text);
+  const started = performance.now();
+  try {
+    const res = await fetch('/api/agent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grid: gridText(song), message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '' }),
+    });
+    const out = await res.json();
+    wait.remove();
+    if (!out.ok) { say('err', `沒有改：${out.error}`); return; }
+    remember();
+    const r = applyAgent(song, out.result);
+    song = r.song;
+    syncControls();
+    changed();
+    const secs = Math.round((performance.now() - started) / 1000);
+    say('it', `${out.result.reply || '改好了'}\n（改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
+    $('#agent-msg').value = '';
+  } catch (err) {
+    wait.remove();
+    say('err', `連不上 agent：${err.message || err}`);
+  } finally {
+    agentBusy = false;
+    $('#agent-send').disabled = false;
+  }
+});
+
 // ---------- save / load files ----------
 
 $('#export').addEventListener('click', () => {
@@ -652,6 +724,9 @@ syncControls();
 changed();
 syncUndo();
 $('#undo').addEventListener('click', undo);
+$('#pick-all').addEventListener('click', pickAll);
+$('#pick-clear').addEventListener('click', clearPicked);
+syncPicked();
 $('#redo').addEventListener('click', redo);
 loadBeat().then((saved) => {
   if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);

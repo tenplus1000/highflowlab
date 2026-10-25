@@ -460,6 +460,60 @@ export function importDraft(song, text, startBar) {
   return { song: out, from: startBar, to: bar - 1, bars: total };
 }
 
+// ---------- talking to the writing agent ----------
+
+// The grid as text: one line per bar, beats split by " | ", "_" for an empty slot.
+export function gridText(song) {
+  const lead = (song.startBar || 0) * BEATS_PER_BAR;
+  const lines = [];
+  for (const seg of segments(song)) {
+    if (seg.type === 'rest') { lines.push(`第 ${seg.from + 1}–${seg.to + 1} 小節：無人聲`); continue; }
+    for (let bar = seg.from; bar <= seg.to; bar++) {
+      for (const m of song.markers || []) {
+        if (Math.floor((m.beat - lead) / BEATS_PER_BAR) === bar) {
+          lines.push(`[段落「${m.name}」從第 ${bar + 1} 小節第 ${Math.floor(m.beat - lead - bar * BEATS_PER_BAR) + 1} 拍開始]`);
+        }
+      }
+      const beats = [];
+      for (let k = 0; k < BEATS_PER_BAR; k++) {
+        const beat = song.beats[bar * BEATS_PER_BAR + k];
+        beats.push(beat && beat.slots.some(Boolean) ? beatToText(beat).replace(/ /g, ' ') : '_');
+      }
+      lines.push(`${bar + 1}: ${beats.join(' | ')}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+// Apply the agent's answer: rewritten bars, new labels, new parts without vocals (all 1-based).
+export function applyAgent(song, result) {
+  let out = { ...song, beats: song.beats.slice() };
+  const bars = Array.isArray(result?.bars) ? result.bars : [];
+  const top = Math.max(0, ...bars.map((b) => Number(b.bar) || 0));
+  if (top > out.beats.length / BEATS_PER_BAR) out = withBars(out, top);
+  let changed = 0;
+  for (const b of bars) {
+    const bar = Number(b.bar) - 1;
+    if (!Number.isInteger(bar) || bar < 0 || !Array.isArray(b.beats)) continue;
+    b.beats.slice(0, BEATS_PER_BAR).forEach((text, k) => {
+      const t = String(text ?? '').trim();
+      out.beats[bar * BEATS_PER_BAR + k] = t === '_' || !t ? emptyBeat() : beatFromText(t, 1);
+    });
+    changed++;
+  }
+  const lead = (out.startBar || 0) * BEATS_PER_BAR;
+  for (const m of Array.isArray(result?.markers) ? result.markers : []) {
+    const bar = Number(m.bar) - 1;
+    const beat = Math.min(Math.max(Number(m.beat) || 1, 1), BEATS_PER_BAR) - 1;
+    if (Number.isInteger(bar) && bar >= 0 && m.name) out = addMarker(out, lead + bar * BEATS_PER_BAR + beat, String(m.name).slice(0, 40));
+  }
+  for (const r of Array.isArray(result?.rests) ? result.rests : []) {
+    const next = addRest(out, Number(r.from) - 1, Number(r.to) - 1);
+    if (next) out = next;
+  }
+  return { song: out, bars: changed };
+}
+
 // ---------- load / validate ----------
 
 export function normalizeSong(obj) {

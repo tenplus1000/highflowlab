@@ -4,3 +4,6 @@ node_modules/
 *.flac
 *.hfl.json
 .DS_Store
+local.env
+data/
+__pycache__/
