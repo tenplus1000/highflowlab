@@ -1,14 +1,15 @@
 // The grid: rows of bars, bars of beats, beats of slots. Plus the beat editor.
 
 import {
-  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots,
+  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments,
 } from './model.js';
 
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest }) {
     this.root = root;
+    this.onUnrest = onUnrest;
     this.onTap = onTap;
     this.onSelect = onSelect;
     this.onCue = onCue;
@@ -28,7 +29,9 @@ export class Grid {
       window.addEventListener('pointerup', up);
     });
     root.addEventListener('click', (e) => {
-      const head = e.target.closest('.row-head');
+      const x = e.target.closest('.rest-x');
+      if (x) { this.onUnrest(Number(x.dataset.from)); return; }
+      const head = e.target.closest('.row-head, .rest-box');
       if (head) { this.onCue(Number(head.dataset.beat)); return; }
       const cell = e.target.closest('.cell');
       if (cell) this.onSelect(Number(cell.dataset.beat));
@@ -37,43 +40,72 @@ export class Grid {
 
   render(song) {
     this.song = song;
-    const perRow = song.beatsPerRow;
-    const rows = Math.ceil(song.beats.length / perRow);
+    this.cells = [];
+    this.restEls = [];
+    const barsPerRow = song.beatsPerRow / BEATS_PER_BAR;
     const frag = document.createDocumentFragment();
-    for (let r = 0; r < rows; r++) {
-      const row = document.createElement('div');
-      row.className = 'row';
-      const firstBar = (r * perRow) / BEATS_PER_BAR;
-      const barsInRow = perRow / BEATS_PER_BAR;
-      const head = document.createElement('button');
-      head.type = 'button';
-      head.className = 'row-head';
-      head.dataset.beat = firstBar * BEATS_PER_BAR;
-      head.title = '從這一小節開始播';
-      head.textContent = String((song.startBar || 0) + firstBar + 1);
-      row.append(head);
-      const bars = document.createElement('div');
-      bars.className = 'bars';
-      bars.style.setProperty('--bars', barsInRow);
-      for (let b = 0; b < barsInRow; b++) {
-        const bar = firstBar + b;
-        if (bar * BEATS_PER_BAR >= song.beats.length) break;
-        const barEl = document.createElement('div');
-        barEl.className = `bar ${bar % 2 ? 'bar-b' : 'bar-a'}`;
-        for (let k = 0; k < BEATS_PER_BAR; k++) {
-          const i = bar * BEATS_PER_BAR + k;
-          if (i >= song.beats.length) break;
-          barEl.append(this.cell(i));
+    for (const seg of segments(song)) {
+      if (seg.type === 'rest') { frag.append(this.restRow(seg)); continue; }
+      for (let first = seg.from; first <= seg.to; first += barsPerRow) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.append(this.head(first));
+        const bars = document.createElement('div');
+        bars.className = 'bars';
+        bars.style.setProperty('--bars', barsPerRow);
+        for (let bar = first; bar < first + barsPerRow && bar <= seg.to; bar++) {
+          const barEl = document.createElement('div');
+          barEl.className = `bar ${bar % 2 ? 'bar-b' : 'bar-a'}`;
+          for (let k = 0; k < BEATS_PER_BAR; k++) {
+            const i = bar * BEATS_PER_BAR + k;
+            const cell = this.cell(i);
+            this.cells[i] = cell;
+            barEl.append(cell);
+          }
+          bars.append(barEl);
         }
-        bars.append(barEl);
+        row.append(bars);
+        frag.append(row);
       }
-      row.append(bars);
-      frag.append(row);
     }
     this.root.replaceChildren(frag);
-    this.cells = Array.from(this.root.querySelectorAll('.cell'));
     if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
     this.setCue(this.cue);
+  }
+
+  head(bar) {
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'row-head';
+    head.dataset.beat = bar * BEATS_PER_BAR;
+    head.title = '從這一小節開始播';
+    head.textContent = String((this.song.startBar || 0) + bar + 1);
+    return head;
+  }
+
+  restRow(seg) {
+    const row = document.createElement('div');
+    row.className = 'row rest-row';
+    row.append(this.head(seg.from));
+    const box = document.createElement('div');
+    box.className = 'rest-box';
+    box.dataset.beat = seg.from * BEATS_PER_BAR;
+    box.dataset.from = seg.from;
+    box.dataset.to = seg.to;
+    box.title = '從這裡開始播';
+    const n = seg.to - seg.from + 1;
+    const first = (this.song.startBar || 0) + seg.from + 1;
+    box.innerHTML = `<span class="rest-fill"></span><span class="rest-name">無人聲</span>`
+      + `<span class="rest-span">第 ${first}${n > 1 ? `–${first + n - 1}` : ''} 小節 · ${n} 小節</span>`
+      + `<button type="button" class="rest-x" data-from="${seg.from}" title="取消無人聲">×</button>`;
+    this.restEls.push(box);
+    row.append(box);
+    return row;
+  }
+
+  restFor(beat) {
+    const bar = Math.floor(beat / BEATS_PER_BAR);
+    return this.restEls.find((el) => bar >= Number(el.dataset.from) && bar <= Number(el.dataset.to)) || null;
   }
 
   // Mark the beat playback will start from (grid beat index, or null when outside the grid).
@@ -118,6 +150,7 @@ export class Grid {
 
   update(i) {
     const el = this.cells[i];
+    if (!el) return;
     if (el) this.fill(el, this.song.beats[i]);
     if (this.now && this.now.beat === i) this.setNow(this.now, true);
   }
@@ -138,7 +171,16 @@ export class Grid {
       old?.querySelector('.slot.on')?.classList.remove('on');
     }
     this.now = loc;
+    const rest = loc ? this.restFor(loc.beat) : null;
+    for (const el of this.restEls) if (el !== rest) el.classList.remove('now');
     if (!loc) return null;
+    if (rest) {
+      const from = Number(rest.dataset.from) * BEATS_PER_BAR;
+      const total = (Number(rest.dataset.to) + 1) * BEATS_PER_BAR - from;
+      rest.classList.add('now');
+      rest.style.setProperty('--progress', ((loc.beat - from + 1) / total).toFixed(4));
+      return null;
+    }
     const el = this.cells[loc.beat];
     if (!el) return null;
     el.classList.add('now');
@@ -148,7 +190,7 @@ export class Grid {
   }
 
   cellEl(i) {
-    return this.cells[i];
+    return this.cells[i] || this.restFor(i);
   }
 }
 

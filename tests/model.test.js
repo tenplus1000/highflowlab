@@ -4,7 +4,7 @@ import {
   tokenize, beatFromText, beatToText, setSlotCount, minSlots, newSong, locate,
   beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, trackBars, withBars, setRange,
   barAt, trackBeatAt,
-  normalizeSong,
+  normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -110,4 +110,41 @@ test('normalizeSong repairs bad input', () => {
   assert.equal(s.beatsPerRow, 8);
   assert.equal(s.beats.length, 4);
   assert.deepEqual(s.beats[0].slots, [{ t: '我', j: false }, null]);
+});
+
+test('beat 1 far into the track folds into whole bars', () => {
+  const song = { ...newSong({ bpm: 140 }), offset: 13.714285714285714, startBar: 4 };
+  const f = foldOffset(song);
+  assert.equal(f.startBar, 12);
+  assert.ok(Math.abs(f.offset) < 1e-9);
+  assert.ok(Math.abs(beatStart(f, 0) - beatStart(song, 0)) < 1e-9);
+  assert.ok(Math.abs(normalizeSong(song).offset) < 1e-9);
+});
+
+test('covering the whole track keeps words in place', () => {
+  let song = newSong({ bpm: 120, bars: 2 });
+  song.beats[0] = beatFromText('我', 1);
+  song = { ...song, startBar: 3, rests: [[1, 1]] };
+  const before = beatStart(song, 0);
+  const all = coverTrack(song, 10);
+  assert.equal(all.startBar, 0);
+  assert.equal(all.beats.length, 40);
+  assert.equal(all.beats[12].slots[0].t, '我');
+  assert.equal(beatStart(all, 12), before);
+  assert.deepEqual(all.rests, [[4, 4]]);
+});
+
+test('bars without vocals merge, refuse words, and split the draft', () => {
+  let song = newSong({ bars: 6 });
+  song.beats[8] = beatFromText('今年', 2);       // bar 3
+  assert.equal(addRest(song, 2, 3), null);
+  song = addRest(song, 0, 1);
+  song = addRest(song, 2 - 1, 1);
+  assert.deepEqual(song.rests, [[0, 1]]);
+  song = addRest(song, 4, 5);
+  assert.deepEqual(segments(song).map((x) => `${x.type}${x.from}-${x.to}`), ['rest0-1', 'words2-3', 'rest4-5']);
+  assert.ok(restAt(song, 5));
+  assert.equal(toFourBeatDraft(song), '今年');
+  song = removeRest(song, 0);
+  assert.deepEqual(song.rests, [[4, 5]]);
 });

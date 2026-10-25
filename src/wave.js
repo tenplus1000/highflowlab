@@ -1,15 +1,14 @@
 // Beat track view, worked like a DAW playlist:
-//   wheel            zoom around the mouse (the page does not scroll)
-//   drag             move left / right
-//   double-click     set where playback starts (snapped to the chosen grid)
-//   drag on ruler    choose the bars the writing grid covers; drag an edge to move it
+//   wheel                   zoom around the mouse (the page does not scroll)
+//   drag                    move left / right
+//   double-click            set where playback starts (snapped to the chosen grid)
+//   double-click and drag   select a stretch; playback starts at its left end
 
 import { peaks } from './audio.js';
 import { secPerBeat, BEATS_PER_BAR } from './model.js';
 
 const BUCKETS = 8000;
 const RULER = 22;      // px
-const EDGE_HIT = 7;    // px
 
 export const SNAPS = [
   { key: 'bar', label: '小節', beats: BEATS_PER_BAR },
@@ -19,16 +18,16 @@ export const SNAPS = [
 ];
 
 export class WaveView {
-  constructor(canvas, { onRange, onCue }) {
+  constructor(canvas, { onSelect, onCue }) {
     this.canvas = canvas;
-    this.onRange = onRange;
+    this.onSelect = onSelect;
     this.onCue = onCue;
+    this.sel = null;        // [fromBeat, toBeat] in track beats
     this.buffer = null;
     this.env = null;
     this.song = null;
     this.playhead = null;
     this.cue = null;        // track time
-    this.draft = null;      // [a, b] bars while dragging on the ruler
     this.snap = 'beat';
     this.t0 = 0;            // view start, seconds
     this.span = 1;          // view length, seconds
@@ -61,13 +60,16 @@ export class WaveView {
     this.draw();
   }
 
-  fitRange() {
-    if (!this.buffer || !this.song) return;
-    const [a, b] = this.range();
-    const bs = this.barSec();
-    const pad = bs * 0.5;
-    this.span = Math.min(this.buffer.duration, (b - a + 1) * bs + pad * 2);
-    this.t0 = this.clampStart(this.barTime(a) - pad);
+  setSelection(sel) { this.sel = sel; this.draw(); }
+
+  fitSelection() {
+    if (!this.buffer || !this.song || !this.sel) return;
+    const spb = secPerBeat(this.song);
+    const a = this.song.offset + this.sel[0] * spb;
+    const b = this.song.offset + this.sel[1] * spb;
+    const pad = (b - a) * 0.1 + spb;
+    this.span = Math.min(this.buffer.duration, b - a + pad * 2);
+    this.t0 = this.clampStart(a - pad);
     this.draw();
   }
 
@@ -86,14 +88,8 @@ export class WaveView {
     return Math.min(Math.max(t, 0), Math.max(0, this.buffer.duration - this.span));
   }
 
-  range() {
-    const a = this.song.startBar || 0;
-    return [a, a + this.song.beats.length / BEATS_PER_BAR - 1];
-  }
-
   barSec() { return secPerBeat(this.song) * BEATS_PER_BAR; }
   barTime(bar) { return this.song.offset + bar * this.barSec(); }
-  lastBar() { return Math.max(0, Math.ceil((this.buffer.duration - this.song.offset) / this.barSec()) - 1); }
 
   timeAtX(clientX) {
     const r = this.canvas.getBoundingClientRect();
@@ -113,14 +109,14 @@ export class WaveView {
 
   bind() {
     const c = this.canvas;
-    let mode = null;        // 'pan' | 'new' | 'a' | 'b'
+    let mode = null;        // 'pan' | 'select'
     let downX = 0;
     let downT0 = 0;
     let anchor = 0;
+    let lastDown = { at: 0, x: -99 };
 
     const ready = () => this.buffer && this.song;
-    const onRuler = (e) => e.clientY - c.getBoundingClientRect().top < RULER;
-    const barAtX = (x) => Math.min(Math.max(Math.floor((this.timeAtX(x) - this.song.offset) / this.barSec()), 0), this.lastBar());
+    const beatAt = (clientX) => Math.max(0, this.snapBeat(this.timeAtX(clientX)));
 
     c.addEventListener('wheel', (e) => {
       if (!ready()) return;
@@ -136,16 +132,15 @@ export class WaveView {
     c.addEventListener('pointerdown', (e) => {
       if (!ready() || e.button !== 0) return;
       c.setPointerCapture(e.pointerId);
+      const now = performance.now();
+      const second = now - lastDown.at < 400 && Math.abs(e.clientX - lastDown.x) < 8;
+      lastDown = second ? { at: 0, x: -99 } : { at: now, x: e.clientX };
       downX = e.clientX;
       downT0 = this.t0;
-      if (onRuler(e)) {
-        const edge = this.edgeAt(e.clientX);
-        const [a, b] = this.range();
-        if (edge === 'a') { mode = 'a'; anchor = b; } else if (edge === 'b') { mode = 'b'; anchor = a; } else {
-          mode = 'new';
-          anchor = barAtX(e.clientX);
-          this.draft = [anchor, anchor];
-        }
+      if (second) {
+        mode = 'select';
+        anchor = beatAt(e.clientX);
+        this.sel = null;
       } else {
         mode = 'pan';
         c.classList.add('grabbing');
@@ -154,46 +149,29 @@ export class WaveView {
     });
 
     c.addEventListener('pointermove', (e) => {
-      if (!ready()) return;
-      if (!mode) {
-        c.style.cursor = onRuler(e) ? (this.edgeAt(e.clientX) ? 'ew-resize' : 'text') : 'grab';
-        return;
-      }
+      if (!ready() || !mode) return;
       if (mode === 'pan') {
         this.t0 = this.clampStart(downT0 - ((e.clientX - downX) / c.clientWidth) * this.span);
         this.draw();
         return;
       }
-      this.draft = [anchor, barAtX(e.clientX)];
+      if (Math.abs(e.clientX - downX) < 4) return;
+      const b = beatAt(e.clientX);
+      this.sel = b === anchor ? null : [Math.min(anchor, b), Math.max(anchor, b)];
       this.draw();
     });
 
     const end = () => {
-      if (mode && mode !== 'pan' && this.draft) {
-        const [x, y] = this.draft;
-        this.onRange(Math.min(x, y), Math.max(x, y));
+      if (mode === 'select') {
+        this.onSelect(this.sel);
+        this.onCue(this.sel ? this.sel[0] : anchor);
       }
       mode = null;
-      this.draft = null;
       c.classList.remove('grabbing');
       this.draw();
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
-
-    c.addEventListener('dblclick', (e) => {
-      if (!ready() || onRuler(e)) return;
-      this.onCue(Math.max(0, this.snapBeat(this.timeAtX(e.clientX))));
-    });
-  }
-
-  edgeAt(clientX) {
-    const r = this.canvas.getBoundingClientRect();
-    const x = clientX - r.left;
-    const [a, b] = this.range();
-    if (Math.abs(x - this.xOf(this.barTime(a), r.width)) < EDGE_HIT) return 'a';
-    if (Math.abs(x - this.xOf(this.barTime(b + 1), r.width)) < EDGE_HIT) return 'b';
-    return null;
   }
 
   fit() {
@@ -216,7 +194,7 @@ export class WaveView {
     return {
       wave: v('--wave'), waveSel: v('--wave-sel'), bar: v('--wave-bar'), beat: v('--wave-beat'),
       sel: v('--sel'), accent: v('--accent'), head: v('--playhead'), label: v('--muted'),
-      ruler: v('--ruler'), font: v('--mono'),
+      ruler: v('--ruler'), rest: v('--rest'), font: v('--mono'),
     };
   }
 
@@ -225,21 +203,39 @@ export class WaveView {
     ctx.clearRect(0, 0, w, h);
     if (!this.buffer || !this.song) return;
     const c = this.colors();
-    const [a, b] = this.draft ? [Math.min(...this.draft), Math.max(...this.draft)] : this.range();
-    const selFrom = this.barTime(a);
-    const selTo = this.barTime(b + 1);
     const x = (t) => this.xOf(t, w);
     const body = h - RULER;
+    const spbSel = secPerBeat(this.song);
+    const selFrom = this.sel ? this.song.offset + this.sel[0] * spbSel : -1;
+    const selTo = this.sel ? this.song.offset + this.sel[1] * spbSel : -1;
+
+    ctx.font = `10px ${c.font}`;
+    ctx.textBaseline = 'middle';
 
     // ruler
     ctx.fillStyle = c.ruler;
     ctx.fillRect(0, 0, w, RULER);
-    ctx.fillStyle = c.sel;
-    ctx.fillRect(x(selFrom), 0, x(selTo) - x(selFrom), h);
-    ctx.fillStyle = c.accent;
-    ctx.globalAlpha = 0.85;
-    ctx.fillRect(x(selFrom), RULER - 4, x(selTo) - x(selFrom), 4);
-    ctx.globalAlpha = 1;
+
+    // parts without vocals
+    for (const [ra, rb] of this.song.rests || []) {
+      const xa = x(this.barTime(ra));
+      const xb = x(this.barTime(rb + 1));
+      if (xb < 0 || xa > w) continue;
+      ctx.fillStyle = c.rest;
+      ctx.fillRect(xa, RULER, xb - xa, body);
+      ctx.fillStyle = c.label;
+      ctx.globalAlpha = 0.8;
+      ctx.fillText('無人聲', Math.max(xa, 0) + 6, h - 10);
+      ctx.globalAlpha = 1;
+    }
+
+    // selection
+    if (this.sel) {
+      ctx.fillStyle = c.sel;
+      ctx.fillRect(x(selFrom), 0, x(selTo) - x(selFrom), h);
+      ctx.fillStyle = c.accent;
+      ctx.fillRect(x(selFrom), RULER - 4, x(selTo) - x(selFrom), 4);
+    }
 
     // waveform
     const dur = this.buffer.duration;
@@ -298,10 +294,11 @@ export class WaveView {
       }
     }
 
-    // range edges
-    ctx.fillStyle = c.accent;
-    ctx.fillRect(Math.round(x(selFrom)) - 1, 0, 2, h);
-    ctx.fillRect(Math.round(x(selTo)) - 1, 0, 2, h);
+    if (this.sel) {
+      ctx.fillStyle = c.accent;
+      ctx.fillRect(Math.round(x(selFrom)) - 1, 0, 2, h);
+      ctx.fillRect(Math.round(x(selTo)) - 1, 0, 2, h);
+    }
 
     // start marker
     if (this.cue !== null) {

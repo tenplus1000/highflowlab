@@ -1,6 +1,6 @@
 import {
-  newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, setRange,
-  toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, lastFilledBeat,
+  newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
+  toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -14,16 +14,12 @@ let song = loadSong() || newSong({ bpm: 90, bars: 8 });
 const transport = new Transport();
 const water = new Water($('#water'), $('#grid'));
 
+let selection = null;   // [fromBeat, toBeat] in track beats
+
 const wave = new WaveView($('#wave'), {
-  onRange: (a, b) => {
-    song = setRange(song, a, b);
-    if (song.beats.length / BEATS_PER_BAR !== b - a + 1) {
-      toast(`有詞的小節不會被切掉，格子保留到第 ${song.startBar + song.beats.length / BEATS_PER_BAR} 小節`);
-    }
-    closeEditor();
-    syncControls();
-    changed();
-    if (transport.playing) play();
+  onSelect: (sel) => {
+    selection = sel;
+    syncSelection();
   },
   onCue: (trackBeat) => setCue(trackBeat),
 });
@@ -35,6 +31,10 @@ const grid = new Grid($('#grid'), {
     setCue(gridToTrack(i));
   },
   onCue: (i) => setCue(gridToTrack(i)),
+  onUnrest: (from) => {
+    song = removeRest(song, from);
+    changed();
+  },
 });
 
 const editor = new Editor($('#editor'), {
@@ -43,7 +43,10 @@ const editor = new Editor($('#editor'), {
     grid.update(i);
     changed(false);
   },
-  onMove: (i) => {
+  onMove: (to) => {
+    const dir = to < editor.i ? -1 : 1;
+    let i = to;
+    while (i >= 0 && i < song.beats.length && restAt(song, Math.floor(i / BEATS_PER_BAR))) i += dir;
     if (i < 0) return;
     if (i >= song.beats.length) {
       song = withBars(song, song.beats.length / BEATS_PER_BAR + 1);
@@ -116,8 +119,20 @@ function syncControls() {
   $('#offset').textContent = shift === 0 ? '0' : `${shift > 0 ? '+' : '−'}${fraction(Math.abs(shift))} 拍`;
   const bars = song.beats.length / BEATS_PER_BAR;
   $('#bars-count').textContent = `${bars} 小節`;
-  $('#range').textContent = `第 ${song.startBar + 1}–${song.startBar + bars} 小節`;
   updatePlayLabel();
+}
+
+function beatName(b) {
+  const inBar = Math.round(((b % BEATS_PER_BAR) + 1) * 100) / 100;
+  return `第 ${Math.floor(b / BEATS_PER_BAR) + 1} 小節第 ${inBar} 拍`;
+}
+
+function syncSelection() {
+  $('#sel-info').textContent = selection ? `${beatName(selection[0])} → ${beatName(selection[1])}` : '雙擊後按住拖曳來選一段';
+  $('#rest-mark').disabled = !selection;
+  $('#sel-clear').disabled = !selection;
+  $('#view-sel').disabled = !selection;
+  wave.setSelection(selection);
 }
 
 // 6 sixteenths → "1 2/4"
@@ -176,7 +191,9 @@ $('#add-bars').addEventListener('click', () => {
 for (const b of document.querySelectorAll('[data-shift]')) {
   b.addEventListener('click', () => {
     const step = secPerBeat(song) / 4;
-    song.offset = (Math.round(song.offset / step) + Number(b.dataset.shift)) * step;
+    const n = Math.round(song.offset / step) + Number(b.dataset.shift);
+    if (Math.abs(n) > 8) { toast('beat 位移最多半小節；整小節的差別直接選別的小節就好'); return; }
+    song.offset = n * step;
     syncControls();
     changed(false);
     if (transport.playing) play();
@@ -201,17 +218,25 @@ for (const s of SNAPS) {
   $('#snap').append(b);
 }
 $('#view-all').addEventListener('click', () => wave.fitAll());
-$('#view-range').addEventListener('click', () => wave.fitRange());
+$('#view-sel').addEventListener('click', () => wave.fitSelection());
 $('#zoom-in').addEventListener('click', () => wave.zoom(1 / 1.6));
 $('#zoom-out').addEventListener('click', () => wave.zoom(1.6));
 
-$('#whole-track').addEventListener('click', () => {
-  if (!transport.buffer) return;
-  const total = trackBars(song, transport.buffer.duration);
-  song = setRange(song, 0, Math.max(0, total - 1));
+$('#sel-clear').addEventListener('click', () => { selection = null; syncSelection(); });
+$('#rest-mark').addEventListener('click', () => {
+  if (!selection) return;
+  // whole bars nearest to the selected stretch
+  const a = Math.round(trackToGrid(selection[0]) / BEATS_PER_BAR);
+  const b = Math.round(trackToGrid(selection[1]) / BEATS_PER_BAR) - 1;
+  if (b < a) { toast('選的這段不到一小節，無人聲要以整小節標'); return; }
+  const next = addRest(song, a, b);
+  if (!next) { toast('這段裡有詞，先把詞清掉才能標成無人聲'); return; }
+  song = next;
+  selection = null;
   closeEditor();
-  syncControls();
+  syncSelection();
   changed();
+  toast(`第 ${a + 1}–${b + 1} 小節標成無人聲`);
 });
 
 // mixer
@@ -239,13 +264,9 @@ async function takeFile(file, fresh = true) {
     if (fresh) {
       const bpm = bpmFromName(file.name);
       if (bpm && bpm !== song.bpm) { song.bpm = bpm; toast(`從檔名讀到 ${bpm} BPM`); }
-      const total = trackBars(song, buf.duration);
-      if (lastFilledBeat(song) < 0) {
-        song = setRange(song, 0, Math.max(0, total - 1));   // no lyrics yet: cover the whole track
-        song.cue = null;
-      }
       saveBeat(file.name, file);
     }
+    song = coverTrack(song, trackBars(song, buf.duration));   // the grid always spans the whole beat
     $('#track').classList.add('loaded');
     $('#beat-name').textContent = file.name;
     $('#beat-len').textContent = `${trackBars(song, buf.duration)} 小節`;

@@ -21,7 +21,7 @@ and the grid lights up as it plays, so the same page is your notebook and your k
 No build step. Serve the folder and open it:
 
 ```sh
-python3 -m http.server 8130
+python3 tools/serve.py 8130
 # then open http://127.0.0.1:8130
 ```
 

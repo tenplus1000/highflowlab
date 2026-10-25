@@ -20,6 +20,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     offset: 0,          // fine shift of the whole beat track, seconds (shown to the writer in beats)
     startBar: 0,        // bar of the beat track where the grid's first bar lands
     cue: null,          // track beat (from bar 1, may be fractional) where playback starts; null = grid start
+    rests: [],          // [from, to] grid bars without vocals
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -203,6 +204,81 @@ export function bpmFromName(name) {
   return null;
 }
 
+// ---------- the whole track ----------
+
+// Older saves could put "beat 1" many bars into the track. Whole bars of that belong
+// to where the grid starts, so the shift itself stays under half a bar.
+export function foldOffset(song) {
+  const bar = secPerBeat(song) * BEATS_PER_BAR;
+  const k = Math.round(song.offset / bar);
+  if (!k) return song;
+  return { ...song, offset: song.offset - k * bar, startBar: Math.max(0, (song.startBar || 0) + k) };
+}
+
+// Grid covers the whole track from bar 1; anything the grid used to start later keeps its place.
+export function coverTrack(song, totalBars) {
+  const lead = song.startBar || 0;
+  const beats = [...Array.from({ length: lead * BEATS_PER_BAR }, () => emptyBeat()), ...song.beats];
+  const rests = (song.rests || []).map(([a, b]) => [a + lead, b + lead]);
+  const out = { ...song, beats, rests, startBar: 0 };
+  return withBars(out, Math.max(totalBars, beats.length / BEATS_PER_BAR));
+}
+
+// ---------- parts without vocals (grid bars, inclusive) ----------
+
+export function restAt(song, bar) {
+  return (song.rests || []).find(([a, b]) => bar >= a && bar <= b) || null;
+}
+
+export function barHasWords(song, bar) {
+  for (let k = 0; k < BEATS_PER_BAR; k++) {
+    const beat = song.beats[bar * BEATS_PER_BAR + k];
+    if (beat && filledCount(beat)) return true;
+  }
+  return false;
+}
+
+// Mark bars a..b as without vocals. Returns null when one of them has words.
+export function addRest(song, a, b) {
+  const bars = song.beats.length / BEATS_PER_BAR;
+  const from = Math.max(0, Math.min(a, b));
+  const to = Math.min(bars - 1, Math.max(a, b));
+  if (to < from) return null;
+  for (let bar = from; bar <= to; bar++) if (barHasWords(song, bar)) return null;
+  const all = [...(song.rests || []), [from, to]].sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  for (const r of all) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]);
+    else merged.push([...r]);
+  }
+  return { ...song, rests: merged };
+}
+
+export function removeRest(song, from) {
+  return { ...song, rests: (song.rests || []).filter(([a]) => a !== from) };
+}
+
+// Bars split into runs of words and runs without vocals.
+export function segments(song) {
+  const bars = song.beats.length / BEATS_PER_BAR;
+  const out = [];
+  let bar = 0;
+  while (bar < bars) {
+    const r = restAt(song, bar);
+    if (r) {
+      out.push({ type: 'rest', from: bar, to: Math.min(r[1], bars - 1) });
+      bar = r[1] + 1;
+      continue;
+    }
+    let end = bar;
+    while (end + 1 < bars && !restAt(song, end + 1)) end++;
+    out.push({ type: 'words', from: bar, to: end });
+    bar = end + 1;
+  }
+  return out;
+}
+
 // ---------- the four-beat draft (one line = one bar) ----------
 
 export function barToLine(song, bar) {
@@ -220,11 +296,16 @@ export function barToLine(song, bar) {
 }
 
 export function toFourBeatDraft(song) {
-  const bars = Math.ceil(song.beats.length / BEATS_PER_BAR);
-  const lines = [];
-  for (let i = 0; i < bars; i++) lines.push(barToLine(song, i));
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  return lines.join('\n');
+  const parts = [];
+  for (const seg of segments(song)) {
+    if (seg.type !== 'words') continue;
+    const lines = [];
+    for (let bar = seg.from; bar <= seg.to; bar++) lines.push(barToLine(song, bar));
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    while (lines.length && !lines[0].trim()) lines.shift();
+    if (lines.length) parts.push(lines.join('\n'));
+  }
+  return parts.join('\n\n');
 }
 
 // ---------- load / validate ----------
@@ -240,12 +321,15 @@ export function normalizeSong(obj) {
     offset: Number.isFinite(Number(obj.offset)) ? Number(obj.offset) : 0,
     startBar: Number.isInteger(obj.startBar) && obj.startBar >= 0 ? obj.startBar : 0,
     cue: Number.isFinite(obj.cue) && obj.cue >= 0 ? obj.cue : null,
+    rests: Array.isArray(obj.rests)
+      ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
+      : [],
     beatsPerRow: ROW_CHOICES.includes(obj.beatsPerRow) ? obj.beatsPerRow : base.beatsPerRow,
     beats: Array.isArray(obj.beats) ? obj.beats.map(cleanBeat) : base.beats,
   };
   if (!song.beats.length) song.beats = base.beats;
   while (song.beats.length % BEATS_PER_BAR) song.beats.push(emptyBeat());
-  return song;
+  return foldOffset(song);
 }
 
 function cleanBeat(b) {
