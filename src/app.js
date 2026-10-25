@@ -167,6 +167,39 @@ function pickOne(i) {
   if (r.bottom > window.innerHeight - 60 || r.top < 80) window.scrollBy({ top: r.top - window.innerHeight / 3, behavior: 'smooth' });
 }
 
+// Copied cells keep their spacing: [{ d: beats after the first, beat }]
+let clip = null;
+
+function copyPicked(cut) {
+  const list = [...picked].sort((a, b) => a - b);
+  clip = list.map((k) => ({ d: k - list[0], beat: JSON.parse(JSON.stringify(song.beats[k])) }));
+  if (cut) {
+    remember();
+    for (const k of list) song.beats[k] = emptyBeat();
+    changed();
+  }
+  toast(`${cut ? '剪下' : '複製'} ${list.length} 格，選一格後按 Ctrl+V 貼上`);
+}
+
+// Paste so the first copied cell lands on the first picked cell; it covers what is there.
+function pasteCells() {
+  if (!clip) { toast('還沒有複製格子：先選格子按 Ctrl+C'); return; }
+  const at = Math.min(...picked);
+  const span = clip[clip.length - 1].d;
+  if (at + span >= song.beats.length) { toast('貼過去會超出整首的範圍'); return; }
+  for (const c of clip) {
+    if (restAt(song, Math.floor((at + c.d) / BEATS_PER_BAR))) { toast('貼的範圍碰到無人聲的小節，先取消無人聲或換個位置'); return; }
+  }
+  remember();
+  for (const c of clip) song.beats[at + c.d] = JSON.parse(JSON.stringify(c.beat));
+  picked = new Set(clip.map((c) => at + c.d));
+  anchor = at;
+  closeEditor();
+  changed();
+  syncPicked();
+  toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）`);
+}
+
 function syncPicked() {
   grid.setPicked(picked);
   $('#pick-count').textContent = picked.size ? `選了 ${picked.size} 格` : '';
@@ -597,6 +630,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && picked.size) { e.preventDefault(); clearPicked(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing) { e.preventDefault(); pickAll(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !typing) {
+    const key = e.key.toLowerCase();
+    if (key === 'c' && picked.size) { e.preventDefault(); copyPicked(false); return; }
+    if (key === 'x' && picked.size) { e.preventDefault(); copyPicked(true); return; }
+    if (key === 'v' && picked.size) { e.preventDefault(); pasteCells(); return; }
+  }
   if (e.key === 'Delete' && e.target.closest('#editor') && picked.size > 1) { e.preventDefault(); clearPicked(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
