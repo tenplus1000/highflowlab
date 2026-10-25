@@ -16,6 +16,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
   return {
     version: 1,
     title: '',
+    beat: '',           // file name of the beat track
     bpm,
     offset: 0,          // fine shift of the whole beat track, seconds (shown to the writer in beats)
     startBar: 0,        // bar of the beat track where the grid's first bar lands
@@ -578,6 +579,7 @@ export function normalizeSong(obj) {
   const song = {
     version: 1,
     title: typeof obj.title === 'string' ? obj.title : '',
+    beat: typeof obj.beat === 'string' ? obj.beat.slice(0, 200) : '',
     bpm: bpm >= 20 && bpm <= 400 ? bpm : base.bpm,
     offset: Number.isFinite(Number(obj.offset)) ? Number(obj.offset) : 0,
     startBar: Number.isInteger(obj.startBar) && obj.startBar >= 0 ? obj.startBar : 0,

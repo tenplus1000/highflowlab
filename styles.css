@@ -754,3 +754,40 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   .surface, .slot, .btn, .toggle { transition: none; }
   #water { display: none; }
 }
+
+/* ---------- song menu ---------- */
+
+.song-menu {
+  position: absolute;
+  z-index: 40;
+  min-width: 260px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--panel, #12201f);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 40px -10px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.song-menu[hidden] { display: none; }
+.menu-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.menu-item:hover { background: rgba(255, 255, 255, 0.06); }
+.menu-item.on { box-shadow: inset 3px 0 0 var(--accent); background: rgba(255, 255, 255, 0.04); }
+.mi-title { font-weight: 600; }
+.mi-meta { font-size: 12px; color: var(--muted); }
+.menu-item.add { color: var(--accent); font-weight: 600; }

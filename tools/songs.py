@@ -1,0 +1,128 @@
+"""Songs and their beats as plain files in one folder, so the page, an editor and an agent
+can all read and change the same song.
+
+    <folder>/<id>.hfl.json        the song (what the page keeps in memory)
+    <folder>/beats/<id>.<ext>     its beat track
+
+The folder comes from HFL_SONGS_DIR (environment, then local.env) (default: data/songs in the repo, which is
+not committed). A song's version is its file's mtime and size: a write names the version it
+was based on, and a write based on an older version is refused so nobody overwrites a change
+they have not seen.
+"""
+
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import agent
+
+ROOT = Path(__file__).resolve().parent.parent
+SUFFIX = ".hfl.json"
+BEAT_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg",
+              ".m4a": "audio/mp4", ".aac": "audio/aac", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def folder() -> Path:
+    path = Path(os.environ.get("HFL_SONGS_DIR") or agent.load_env().get("HFL_SONGS_DIR") or ROOT / "data" / "songs").expanduser()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def valid_id(song_id: str) -> bool:
+    return bool(song_id) and len(song_id) <= 80 and not BAD.search(song_id) and song_id.strip(" .") == song_id
+
+
+def song_path(song_id: str) -> Path:
+    if not valid_id(song_id):
+        raise ValueError("bad song id")
+    return folder() / f"{song_id}{SUFFIX}"
+
+
+def version(path: Path) -> str:
+    st = path.stat()
+    return f"{st.st_mtime_ns}-{st.st_size}"
+
+
+def listing() -> list:
+    out = []
+    for path in folder().glob(f"*{SUFFIX}"):
+        song_id = path.name[: -len(SUFFIX)]
+        try:
+            song = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            song = {}
+        out.append({"id": song_id, "title": song.get("title") or song_id, "bpm": song.get("bpm"),
+                    "beat": song.get("beat") or "", "changed": path.stat().st_mtime})
+    return sorted(out, key=lambda s: -s["changed"])
+
+
+def read(song_id: str):
+    path = song_path(song_id)
+    if not path.is_file():
+        return None
+    return {"song": json.loads(path.read_text(encoding="utf-8")), "version": version(path)}
+
+
+def _write(path: Path, song: dict) -> str:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=SUFFIX)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(song, handle, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return version(path)
+
+
+def write(song_id: str, song: dict, base: str):
+    """Save over `base`. Returns ("ok", version) or ("conflict", {song, version})."""
+    path = song_path(song_id)
+    if path.is_file() and version(path) != base:
+        return "conflict", read(song_id)
+    return "ok", _write(path, song)
+
+
+def create(title: str, song: dict) -> dict:
+    stem = BAD.sub("_", (title or "").strip()).strip(" .")[:70] or "未命名"
+    song_id = stem
+    n = 2
+    while song_path(song_id).exists():
+        song_id = f"{stem}-{n}"
+        n += 1
+    return {"id": song_id, "version": _write(song_path(song_id), song)}
+
+
+def beat_path(song_id: str):
+    if not valid_id(song_id):
+        raise ValueError("bad song id")
+    for path in (folder() / "beats").glob(f"{glob_escape(song_id)}.*"):
+        if path.suffix.lower() in BEAT_TYPES:
+            return path
+    return None
+
+
+def glob_escape(text: str) -> str:
+    return re.sub(r"([\[\]*?])", r"[\1]", text)
+
+
+def save_beat(song_id: str, name: str, stream, length: int) -> Path:
+    ext = Path(name).suffix.lower()
+    if ext not in BEAT_TYPES:
+        raise ValueError("not an audio file")
+    beats = folder() / "beats"
+    beats.mkdir(exist_ok=True)
+    old = beat_path(song_id)
+    fd, tmp = tempfile.mkstemp(dir=beats, prefix=".tmp-")
+    with os.fdopen(fd, "wb") as handle:
+        left = length
+        while left > 0:
+            chunk = stream.read(min(left, 1 << 20))
+            if not chunk:
+                break
+            handle.write(chunk)
+            left -= len(chunk)
+    target = beats / f"{song_id}{ext}"
+    os.replace(tmp, target)
+    if old and old != target:
+        old.unlink(missing_ok=True)
+    return target

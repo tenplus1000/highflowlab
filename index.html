@@ -18,10 +18,11 @@
     <span class="logo">high<b>flow</b>lab</span>
     <span class="sub">學院派饒舌寫歌器</span>
   </div>
+  <button type="button" class="btn ghost songs-btn" id="songs" title="切換或新增歌">歌曲 ▾</button>
   <input id="title" class="title-input" placeholder="歌名" autocomplete="off" spellcheck="false">
   <div class="top-actions">
-    <button type="button" class="btn ghost" id="import">開啟</button>
-    <button type="button" class="btn ghost" id="export">存成檔案</button>
+    <button type="button" class="btn ghost" id="import" title="從檔案載入到這首（可 Ctrl+Z）">載入檔案</button>
+    <button type="button" class="btn ghost" id="export" title="下載一份副本">下載副本</button>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
   </div>
 </header>
@@ -136,6 +137,8 @@
   </div>
   <pre id="draft"></pre>
 </section>
+
+<div id="song-menu" class="song-menu" hidden></div>
 
 <div id="editor" class="editor" hidden>
   <div class="ed-where"></div>

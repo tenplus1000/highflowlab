@@ -25,7 +25,18 @@ python3 tools/serve.py 8130
 # then open http://127.0.0.1:8130
 ```
 
-Songs and the last beat are kept in your browser (localStorage / IndexedDB).
+Each song is a file the server keeps: `<folder>/<name>.hfl.json`, its beat in
+`<folder>/beats/`. The page writes every change to the file and loads the file again when
+something else changes it (an editor, a script, an agent), with Ctrl+Z to go back. The folder
+is `data/songs/` unless `local.env` says otherwise:
+
+```
+HFL_SONGS_DIR=/path/to/your/songs
+```
+
+Opened from a plain static server, the page keeps the song in the browser instead
+(localStorage / IndexedDB); the first time it reaches `tools/serve.py`, that song moves into a
+file. Page errors and interrupted drags are logged to `data/client-log.jsonl`.
 
 ## The writing agent (optional)
 

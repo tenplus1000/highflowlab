@@ -9,10 +9,29 @@ import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
 import { Grid, Editor } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
+import { SongFiles } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 
-let song = loadSong() || newSong({ bpm: 90, bars: 8 });
+const browserSong = loadSong();
+let song = browserSong || newSong({ bpm: 90, bars: 8 });
+
+const files = new SongFiles({
+  onRemote: (remote, { conflict }) => {
+    // the file changed under us: take it, and keep what was on screen one Ctrl+Z away
+    past.push(JSON.stringify(song));
+    future.length = 0;
+    song = normalizeSong(remote);
+    if (transport.buffer) song = coverTrack(song, trackBars(song, transport.buffer.duration));
+    editedBeat = null;
+    closeEditor();
+    syncControls();
+    changed(true, false);
+    syncUndo();
+    toast(conflict ? '檔案在你改的同時也被改了：先載入檔案的版本，Ctrl+Z 回到你的' : '檔案有更新，已載入（Ctrl+Z 退回）');
+  },
+});
+
 const transport = new Transport();
 const water = new Water($('#water'), $('#grid'));
 
@@ -298,7 +317,7 @@ function setCue(trackBeat) {
   const i = trackToGrid(song.cue);
   grid.setCue(inGrid(song.cue) ? Math.floor(i) : null);
   wave.setCue(beatStart(song, i));
-  saveSong(song);
+  persist();
   updatePlayLabel();
   if (transport.playing) play();
 }
@@ -328,9 +347,9 @@ function renderGrid() {
   requestAnimationFrame(() => water.measure());
 }
 
-function changed(structure = true) {
+function changed(structure = true, save = true) {
   if (structure) renderGrid();
-  saveSong(song);
+  if (save) persist();
   $('#draft').textContent = toFourBeatDraft(song) || '（還沒有詞）';
   wave.setSong(song);
   wave.setCue(beatStart(song, trackToGrid(cueBeat())));
@@ -374,7 +393,7 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 // ---------- controls ----------
 
-$('#title').addEventListener('input', (e) => { song.title = e.target.value; saveSong(song); });
+$('#title').addEventListener('input', (e) => { song.title = e.target.value; persist(); });
 
 function setBpm(v) {
   const bpm = Math.min(300, Math.max(30, Number(v)));
@@ -566,6 +585,8 @@ async function takeFile(file, fresh = true) {
       const bpm = bpmFromName(file.name);
       if (bpm && bpm !== song.bpm) { song.bpm = bpm; toast(`從檔名讀到 ${bpm} BPM`); }
       saveBeat(file.name, file);
+      song.beat = file.name;
+      files.putBeat(file).then((ok) => { if (files.on && !ok) toast('beat 沒存進歌的資料夾（伺服器沒接受）'); });
     }
     song = coverTrack(song, trackBars(song, buf.duration));   // the grid always spans the whole beat
     $('#track').classList.add('loaded');
@@ -842,6 +863,107 @@ $('#copy-draft').addEventListener('click', async () => {
   }
 });
 
+// ---------- song files on the local server ----------
+
+function persist() {
+  saveSong(song);
+  files.save(song);
+}
+
+// Open the song's file (moving the song this browser had into a file the first time),
+// then its beat. Without the server everything stays in the browser.
+async function connectFiles() {
+  const list = await files.list();
+  if (!list) {
+    const saved = await loadBeat();
+    if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);
+    return;
+  }
+  let id = SongFiles.current();
+  let moved = false;
+  if (!id || !list.some((s) => s.id === id)) {
+    if (browserSong) {
+      id = (await files.create(song.title || '未命名', song)).id;
+      moved = true;
+    } else if (list.length) {
+      id = list[0].id;
+    } else {
+      id = (await files.create('未命名', song)).id;
+    }
+  }
+  const got = await files.open(id);
+  if (!got) { toast('打不開歌的檔案，先用瀏覽器裡的'); return; }
+  song = normalizeSong(got);
+  syncControls();
+  changed(true, false);
+  syncSongMenu(list, id);
+  const blob = await files.beat();
+  if (blob) {
+    takeFile(new File([blob], song.beat || 'beat'), false);
+  } else if (moved) {
+    const saved = await loadBeat();   // the beat this browser kept for the song it had
+    if (saved?.blob) {
+      const file = new File([saved.blob], saved.name);
+      if (await files.putBeat(file)) song.beat = saved.name;
+      takeFile(file, false);
+    }
+  }
+  if (moved) toast(`這首歌搬進檔案了：${id}.hfl.json`);
+}
+
+// ---------- the song menu ----------
+
+const songMenu = $('#song-menu');
+
+function syncSongMenu(list, id) {
+  songMenu.replaceChildren();
+  for (const s of list.length ? list : [{ id, title: song.title || id }]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `menu-item${s.id === id ? ' on' : ''}`;
+    const when = s.changed ? new Date(s.changed * 1000).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    b.innerHTML = '<span class="mi-title"></span><span class="mi-meta"></span>';
+    b.querySelector('.mi-title').textContent = s.title || s.id;
+    b.querySelector('.mi-meta').textContent = [s.bpm ? `${s.bpm} BPM` : '', when].filter(Boolean).join(' · ');
+    b.addEventListener('click', () => switchSong(s.id));
+    songMenu.append(b);
+  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'menu-item add';
+  add.textContent = '＋ 新歌';
+  add.addEventListener('click', async () => {
+    const made = await files.create('未命名', newSong({ bpm: 90, bars: 8 }));
+    switchSong(made.id);
+  });
+  songMenu.append(add);
+}
+
+async function switchSong(id) {
+  songMenu.hidden = true;
+  if (id === files.id) return;
+  await files.flush();
+  SongFiles.remember(id);
+  location.reload();
+}
+
+$('#songs').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (!songMenu.hidden) { songMenu.hidden = true; return; }
+  const list = await files.list();
+  if (!list) { toast('沒有連上本機伺服器，歌只存在這個瀏覽器'); return; }
+  syncSongMenu(list, files.id);
+  const r = $('#songs').getBoundingClientRect();
+  songMenu.style.left = `${r.left + window.scrollX}px`;
+  songMenu.style.top = `${r.bottom + window.scrollY + 8}px`;
+  songMenu.hidden = false;
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!songMenu.hidden && !e.target.closest('#song-menu, #songs')) songMenu.hidden = true;
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') songMenu.hidden = true; });
+window.addEventListener('pagehide', () => files.flush());
+
 // ---------- toast ----------
 
 let toastTimer = 0;
@@ -864,9 +986,7 @@ $('#pick-all').addEventListener('click', pickAll);
 $('#pick-clear').addEventListener('click', clearPicked);
 syncPicked();
 $('#redo').addEventListener('click', redo);
-loadBeat().then((saved) => {
-  if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);
-});
+connectFiles();
 
 // for tests and debugging in the console
 window.highflowlab = { get song() { return song; }, transport, grid, wave, songEnd: () => songEnd(song) };

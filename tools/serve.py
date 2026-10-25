@@ -1,7 +1,14 @@
-"""Serve the app locally (no browser caching), plus the writing agent:
-    GET  /api/agent   → {"available": bool}
-    POST /api/agent   {"grid": str, "message": str, "lyrics": str} → {"ok": ..., "result" | "error"}
-    POST /api/log     one line from the page → data/client-log.jsonl
+"""Serve the app locally (no browser caching), the song files, and the writing agent:
+    GET  /api/songs                 → {"songs": [{id, title, bpm, beat, changed}]}
+    POST /api/songs                 {"title", "song"} → {"id", "version"}   (a new file, never over one)
+    GET  /api/songs/<id>            → {"song", "version"}
+    GET  /api/songs/<id>?v          → {"version"}                              (cheap check for changes)
+    PUT  /api/songs/<id>            {"song", "base"} → {"version"} | 409 {"song", "version"}
+    GET  /api/beats/<id>            → the beat file
+    PUT  /api/beats/<id>?name=<f>   raw audio → {"ok": true}
+    GET  /api/agent                 → {"available": bool}
+    POST /api/agent                 {"grid", "message", "lyrics"} → {"ok": ..., "result" | "error"}
+    POST /api/log                   one line from the page → data/client-log.jsonl
 """
 
 import http.server
@@ -9,9 +16,11 @@ import json
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
+import songs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CLIENT_LOG = ROOT / "data" / "client-log.jsonl"
@@ -25,6 +34,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def log_message(self, fmt, *args):
+        if "/api/songs/" in self.path and "?v" in self.path:
+            return   # the page checks for changes every second or two
+        super().log_message(fmt, *args)
+
     def send_json(self, code, body):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -33,38 +47,114 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def body_json(self, limit=20_000_000):
+        length = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(min(length, limit)).decode("utf-8") or "{}")
+
+    def route(self):
+        url = urlsplit(self.path)
+        parts = [unquote(p) for p in url.path.split("/") if p]
+        return parts, url.query
+
     def do_GET(self):
-        if self.path.split("?")[0] == "/api/agent":
+        parts, query = self.route()
+        if parts == ["api", "agent"]:
             self.send_json(200, {"available": agent.available()})
+            return
+        if parts == ["api", "songs"]:
+            self.send_json(200, {"songs": songs.listing()})
+            return
+        if len(parts) == 3 and parts[:2] == ["api", "songs"]:
+            try:
+                found = songs.read(parts[2])
+            except (ValueError, json.JSONDecodeError) as error:
+                self.send_json(400, {"error": str(error)})
+                return
+            if not found:
+                self.send_json(404, {"error": "no such song"})
+            elif query == "v":
+                self.send_json(200, {"version": found["version"]})
+            else:
+                self.send_json(200, found)
+            return
+        if len(parts) == 3 and parts[:2] == ["api", "beats"]:
+            self.send_beat(parts[2])
             return
         if self.path.startswith(("/data/", "/local.env", "/tools/", "/.git")):
             self.send_error(404)
             return
         super().do_GET()
 
+    def send_beat(self, song_id):
+        try:
+            path = songs.beat_path(song_id)
+        except ValueError:
+            path = None
+        if not path:
+            self.send_json(404, {"error": "no beat"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", songs.BEAT_TYPES[path.suffix.lower()])
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.end_headers()
+        with path.open("rb") as handle:
+            while chunk := handle.read(1 << 20):
+                self.wfile.write(chunk)
+
+    def do_PUT(self):
+        parts, query = self.route()
+        try:
+            if len(parts) == 3 and parts[:2] == ["api", "songs"]:
+                body = self.body_json()
+                if not isinstance(body.get("song"), dict):
+                    raise ValueError("no song")
+                status, out = songs.write(parts[2], body["song"], str(body.get("base") or ""))
+                if status == "ok":
+                    self.send_json(200, {"version": out})
+                else:
+                    self.send_json(409, out)
+                return
+            if len(parts) == 3 and parts[:2] == ["api", "beats"]:
+                name = (parse_qs(query).get("name") or [""])[0]
+                songs.save_beat(parts[2], name, self.rfile, int(self.headers.get("Content-Length") or 0))
+                self.send_json(200, {"ok": True})
+                return
+        except (ValueError, json.JSONDecodeError) as error:
+            self.send_json(400, {"error": str(error)})
+            return
+        self.send_error(404)
+
     def do_POST(self):
-        if self.path.split("?")[0] == "/api/log":
+        parts, _ = self.route()
+        if parts == ["api", "log"]:
             # what the page saw (errors, interrupted drags), so problems on the writer's
             # own browser can be read afterwards
             length = int(self.headers.get("Content-Length") or 0)
             line = self.rfile.read(min(length, 20_000)).decode("utf-8", "replace").replace("\n", " ")
             CLIENT_LOG.parent.mkdir(parents=True, exist_ok=True)
             with CLIENT_LOG.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "ua": self.headers.get("User-Agent", "")[-40:], "event": line}, ensure_ascii=False) + "\n")
+                handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                         "ua": self.headers.get("User-Agent", "")[-40:], "event": line},
+                                        ensure_ascii=False) + "\n")
             self.send_response(204)
             self.end_headers()
             return
-        if self.path.split("?")[0] != "/api/agent":
-            self.send_error(404)
-            return
         try:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(min(length, 2_000_000)).decode("utf-8") or "{}")
+            body = self.body_json()
         except (ValueError, json.JSONDecodeError):
             self.send_json(400, {"ok": False, "error": "看不懂的請求"})
             return
-        out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")))
-        self.send_json(200, out)
+        if parts == ["api", "songs"]:
+            if not isinstance(body.get("song"), dict):
+                self.send_json(400, {"error": "no song"})
+                return
+            self.send_json(200, songs.create(str(body.get("title") or ""), body["song"]))
+            return
+        if parts == ["api", "agent"]:
+            out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")))
+            self.send_json(200, out)
+            return
+        self.send_error(404)
 
 
 if __name__ == "__main__":
