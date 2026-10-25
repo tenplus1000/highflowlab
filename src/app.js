@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent,
+  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -43,10 +43,13 @@ const grid = new Grid($('#grid'), {
       if (picked.has(i)) picked.delete(i); else picked.add(i);
       anchor = i;
       closeEditor();
+    } else if (picked.size === 1 && picked.has(i) && !editor.isOpen) {
+      openEditor(i);                 // second click on the picked cell opens it
     } else {
       picked = new Set([i]);
       anchor = i;
-      openEditor(i);
+      closeEditor();
+      grid.select(i);
       setCue(gridToTrack(i));
     }
     syncPicked();
@@ -116,6 +119,9 @@ const editor = new Editor($('#editor'), {
       renderGrid();
       syncControls();
     }
+    picked = new Set([i]);
+    anchor = i;
+    syncPicked();
     openEditor(i);
     const r = grid.cellEl(i).getBoundingClientRect();
     if (r.bottom > window.innerHeight - 160 || r.top < 80) {
@@ -123,7 +129,11 @@ const editor = new Editor($('#editor'), {
       setTimeout(() => editor.isOpen && editor.place(grid.cellEl(i)), 350);
     }
   },
-  onClose: () => closeEditor(),
+  onClose: () => {
+    const i = editor.i;
+    closeEditor();
+    if (picked.has(i)) grid.select(i);   // stays picked: arrows and digits keep working
+  },
   onInsert: (i, n, mode) => {
     const next = insertBeats(song, i + 1, n, mode);
     if (!next) {
@@ -146,6 +156,16 @@ const editor = new Editor($('#editor'), {
 
 let picked = new Set();
 let anchor = null;
+
+function pickOne(i) {
+  picked = new Set([i]);
+  anchor = i;
+  grid.select(i);
+  syncPicked();
+  setCue(gridToTrack(i));
+  const r = grid.cellEl(i).getBoundingClientRect();
+  if (r.bottom > window.innerHeight - 60 || r.top < 80) window.scrollBy({ top: r.top - window.innerHeight / 3, behavior: 'smooth' });
+}
 
 function syncPicked() {
   grid.setPicked(picked);
@@ -203,6 +223,7 @@ function restore(snap) {
   song = normalizeSong(JSON.parse(snap));
   editedBeat = null;
   closeEditor();
+  if (picked.size === 1) grid.select([...picked][0]);
   syncControls();
   changed();
   syncUndo();
@@ -584,6 +605,36 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
     redo();
+  }
+  // one picked cell, editor closed: ←/→ move, ↑/↓ or a digit set how many slots, Enter opens it
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size === 1 && !editor.isOpen) {
+    const i = [...picked][0];
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const dir = e.key === 'ArrowLeft' ? -1 : 1;
+      let j = i + dir;
+      while (j >= 0 && j < song.beats.length && !grid.cells[j]) j += dir;
+      if (j >= 0 && j < song.beats.length) pickOne(j);
+      return;
+    }
+    const k = SLOT_CHOICES.indexOf(song.beats[i].slots.length);
+    let n = null;
+    if (e.key === 'ArrowUp') n = SLOT_CHOICES[Math.min((k < 0 ? 0 : k) + 1, SLOT_CHOICES.length - 1)];
+    if (e.key === 'ArrowDown') n = SLOT_CHOICES[Math.max((k < 0 ? 0 : k) - 1, 0)];
+    if (/^[1-8]$/.test(e.key) && SLOT_CHOICES.includes(Number(e.key))) n = Number(e.key);
+    if (n !== null) {
+      e.preventDefault();
+      if (n < minSlots(song.beats[i])) { toast(`這一拍有 ${minSlots(song.beats[i])} 個音節，至少要拆 ${minSlots(song.beats[i])} 格`); return; }
+      if (n !== song.beats[i].slots.length) {
+        remember();
+        song.beats[i] = setSlotCount(song.beats[i], n);
+        grid.update(i);
+        changed(false);
+      }
+      return;
+    }
+    if (e.key === 'Enter') { e.preventDefault(); openEditor(i); return; }
+    if (e.key === 'Escape') { picked = new Set(); grid.select(null); syncPicked(); return; }
   }
   if (e.code === 'Space' && !typing) {
     e.preventDefault();
