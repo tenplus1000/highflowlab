@@ -1,7 +1,7 @@
 import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
-  addMarker, renameMarker, removeMarker, MARKER_PRESETS, parseDraft, importDraft, segments,
+  addMarker, renameMarker, removeMarker, insertBeats, moveMarker, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
   gridText, applyAgent,
 } from './model.js';
 import { Transport } from './audio.js';
@@ -83,6 +83,15 @@ const grid = new Grid($('#grid'), {
     }
     water.drop(x, y, 1);
   },
+  onMoveMarker: (from, i, x, y) => {
+    const to = gridToTrack(i);
+    if (to === from) return;
+    remember();
+    song = moveMarker(song, from, to);
+    changed();
+    water.drop(x, y, 1);
+    toast(`段落標籤移到${beatName(to)}`);
+  },
   onUnrest: (from) => {
     remember();
     song = removeRest(song, from);
@@ -115,6 +124,22 @@ const editor = new Editor($('#editor'), {
     }
   },
   onClose: () => closeEditor(),
+  onInsert: (i, n, mode) => {
+    const next = insertBeats(song, i + 1, n, mode);
+    if (!next) {
+      const end = sectionEnd(song, i);
+      let room = 0;
+      while (end - room > i && !filledCount(song.beats[end - room])) room++;
+      toast(room ? `這一段結尾只剩 ${room} 拍空的，插不下 ${n} 拍；改用「整首往後推」` : '這一段結尾沒有空拍可以推；改用「整首往後推」');
+      return;
+    }
+    remember();
+    song = next;
+    syncControls();
+    changed();
+    openEditor(i);
+    toast(`${beatName(gridToTrack(i))}後面插了 ${n} 拍${mode === 'song' ? '，整首往後推' : '，推到段落尾'}`);
+  },
 });
 
 // ---------- picking cells ----------

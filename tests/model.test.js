@@ -6,6 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
+  insertBeats, moveMarker,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -214,4 +215,35 @@ test('the grid goes to the agent as text and its answer comes back in', () => {
   assert.equal(beatToText(r.song.beats[8]), '路要往');
   assert.equal(r.song.beats[11].slots.length, 2);
   assert.ok(r.song.markers.some((m) => m.name === 'V2' && m.beat === 8));
+});
+
+test('empty beats go in and push the section back into its own empty end', () => {
+  const s = newSong({ bars: 3 });
+  s.beats = ['走', '還得', '被人', '看見', '的', '_', '_', '_', '今', '年', '_', '_'].map((t) => beatFromText(t));
+  s.markers = [{ beat: 8, name: 'Hook' }];
+  const show = (x) => x.beats.map((b) => beatToText(b) || '_').join(' ');
+  const a = insertBeats(s, 1, 2, 'section');
+  assert.equal(show(a), '走 _ _ 還得 被人 看見 的 _ 今 年 _ _');
+  assert.deepEqual(a.markers, s.markers);
+  assert.equal(insertBeats(s, 1, 4, 'section'), null);       // only three empty beats at the end
+  const b = insertBeats(s, 1, 2, 'song');
+  assert.equal(show(b), '走 _ _ 還得 被人 看見 的 _ _ _ 今 年');
+  assert.deepEqual(b.markers, [{ beat: 10, name: 'Hook' }]);
+});
+
+test('pushing the whole song grows it and keeps empty bars without vocals', () => {
+  const s = newSong({ bars: 4 });
+  s.beats[0] = beatFromText('一');
+  s.beats[15] = beatFromText('尾');
+  s.rests = [[1, 2]];
+  const out = insertBeats(s, 0, 4, 'song');
+  assert.equal(out.beats.length, 20);
+  assert.equal(beatToText(out.beats[19]), '尾');
+  assert.deepEqual(out.rests, [[2, 3]]);
+  assert.deepEqual(insertBeats(s, 0, 1, 'song').rests, [[2, 2]]);
+});
+
+test('a section label moves to another beat', () => {
+  const s = { ...newSong(), markers: [{ beat: 4, name: 'Hook' }, { beat: 8, name: 'V2' }] };
+  assert.deepEqual(moveMarker(s, 4, 9).markers, [{ beat: 8, name: 'V2' }, { beat: 9, name: 'Hook' }]);
 });

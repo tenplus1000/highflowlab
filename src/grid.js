@@ -7,8 +7,9 @@ import {
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker }) {
     this.root = root;
+    this.onMoveMarker = onMoveMarker;
     this.onDrop = onDrop;
     this.drag = null;
     this.justDragged = false;
@@ -22,6 +23,8 @@ export class Grid {
     this.selected = null;
     this.now = null;
     root.addEventListener('pointerdown', (e) => {
+      const tag = e.target.closest('.section-tag');
+      if (tag && !e.target.closest('.tag-edit')) { this.startTagDrag(e, tag); return; }
       if (e.target.closest('.row-head, .section-head')) return;
       const cell = e.target.closest('.cell');
       if (!cell) return;
@@ -98,6 +101,51 @@ export class Grid {
     window.addEventListener('pointercancel', up);
   }
 
+  // Press a section label and move: let go over a cell to put the label on that beat.
+  startTagDrag(e, tag) {
+    const from = Number(tag.dataset.beat);
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let ghost = null;
+    let over = null;
+    const move = (ev) => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        ghost = tag.cloneNode(true);
+        ghost.classList.add('tag-ghost');
+        document.body.append(ghost);
+        tag.classList.add('dragging');
+      }
+      ghost.style.transform = `translate(${ev.clientX - 14}px, ${ev.clientY - 14}px)`;
+      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell') || null;
+      if (target !== over) {
+        over?.classList.remove('tag-target');
+        target?.classList.add('tag-target');
+        over = target;
+      }
+      if (ev.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
+      else if (ev.clientY < 50) window.scrollBy(0, -14);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      tag.classList.remove('dragging');
+      if (!ghost) return;
+      ghost.remove();
+      this.justDragged = true;
+      setTimeout(() => { this.justDragged = false; }, 0);
+      if (over) {
+        over.classList.remove('tag-target');
+        const r = over.getBoundingClientRect();
+        this.onMoveMarker(from, Number(over.dataset.beat), r.left, r.top + r.height / 2);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
   render(song) {
     this.song = song;
     this.cells = [];
@@ -133,6 +181,8 @@ export class Grid {
         frag.append(row);
       }
     }
+    const lead = (song.startBar || 0) * BEATS_PER_BAR;
+    for (const m of song.markers || []) this.cells[Math.floor(m.beat - lead)]?.classList.add('section-start');
     this.root.replaceChildren(frag);
     if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
     this.setCue(this.cue);
@@ -148,7 +198,7 @@ export class Grid {
       const tag = document.createElement('span');
       tag.className = 'section-tag';
       tag.dataset.beat = m.beat;
-      tag.title = '點一下從這裡播，按筆改名或刪除';
+      tag.title = '點一下從這裡播 · 拖到別的格子換位置 · 按筆改名或刪除';
       const name = document.createElement('span');
       name.className = 'tag-name';
       name.textContent = m.name || '段落';
@@ -304,8 +354,9 @@ function nearestSlot(cell, x) {
 
 // Floating editor for one beat: type the syllables, pick how many slots the beat has.
 export class Editor {
-  constructor(el, { onChange, onMove, onClose }) {
+  constructor(el, { onChange, onMove, onClose, onInsert }) {
     this.el = el;
+    this.onInsert = onInsert;
     this.onChange = onChange;
     this.onMove = onMove;
     this.onClose = onClose;
@@ -325,6 +376,30 @@ export class Editor {
       b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the text box
       b.addEventListener('click', () => { this.n = n; this.apply(); });
       this.chips.append(b);
+    }
+
+    this.insMode = 'section';
+    try { if (localStorage.getItem('highflowlab:insert-mode') === 'song') this.insMode = 'song'; } catch { /* no storage */ }
+    const modes = el.querySelectorAll('.ins-mode button');
+    const syncModes = () => { for (const b of modes) b.classList.toggle('on', b.dataset.mode === this.insMode); };
+    for (const b of modes) {
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        this.insMode = b.dataset.mode;
+        try { localStorage.setItem('highflowlab:insert-mode', this.insMode); } catch { /* no storage */ }
+        syncModes();
+      });
+    }
+    syncModes();
+    for (const n of [1, 2, 3, 4]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = `+${n}`;
+      b.title = `在這一拍後面插 ${n} 拍空白`;
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => { if (this.i !== null) this.onInsert(this.i, n, this.insMode); });
+      el.querySelector('.ins-n').append(b);
     }
 
     this.input.addEventListener('compositionstart', () => { this.composing = true; });

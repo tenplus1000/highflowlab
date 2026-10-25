@@ -460,6 +460,64 @@ export function importDraft(song, text, startBar) {
   return { song: out, from: startBar, to: bar - 1, bars: total };
 }
 
+// ---------- making room ----------
+
+// Last grid beat of the stretch that `i` is in: up to the next section label or the next
+// part without vocals, whichever comes first.
+export function sectionEnd(song, i) {
+  const lead = (song.startBar || 0) * BEATS_PER_BAR;
+  let end = song.beats.length - 1;
+  for (const m of song.markers || []) {
+    const b = Math.ceil(m.beat - lead - 1e-6);
+    if (b > i && b - 1 < end) end = b - 1;
+  }
+  for (const [a] of song.rests || []) {
+    const b = a * BEATS_PER_BAR;
+    if (b > i && b - 1 < end) end = b - 1;
+  }
+  return end;
+}
+
+// Put `n` empty beats in front of grid beat `at`.
+//   'section': what follows moves back up to the end of its section, eating empty beats
+//              there; null when the end of the section has fewer than n empty beats.
+//   'song':    everything after moves back, labels too; parts without vocals keep the
+//              whole bars that stay empty.
+export function insertBeats(song, at, n, mode = 'section') {
+  if (!(n > 0) || at < 0 || at > song.beats.length) return null;
+  const blank = () => Array.from({ length: n }, () => emptyBeat());
+  if (mode === 'section') {
+    const end = sectionEnd(song, Math.max(0, at - 1));
+    if (end - at + 1 < n) return null;
+    for (let k = end - n + 1; k <= end; k++) if (filledCount(song.beats[k])) return null;
+    const beats = [...song.beats.slice(0, at), ...blank(), ...song.beats.slice(at, end - n + 1), ...song.beats.slice(end + 1)];
+    return { ...song, beats };
+  }
+  const lead = (song.startBar || 0) * BEATS_PER_BAR;
+  let beats = [...song.beats.slice(0, at), ...blank(), ...song.beats.slice(at)];
+  let extra = n;
+  while (extra > 0 && !filledCount(beats[beats.length - 1])) { beats.pop(); extra--; }
+  while (beats.length % BEATS_PER_BAR) beats.push(emptyBeat());
+  const markers = (song.markers || []).map((m) => (m.beat - lead >= at ? { ...m, beat: m.beat + n } : m));
+  const rests = [];
+  for (const [a, b] of song.rests || []) {
+    if ((b + 1) * BEATS_PER_BAR <= at) { rests.push([a, b]); continue; }
+    const from = Math.ceil((Math.max(a * BEATS_PER_BAR, at) + n) / BEATS_PER_BAR);
+    const to = Math.floor(((b + 1) * BEATS_PER_BAR + n) / BEATS_PER_BAR) - 1;
+    const keepHead = a * BEATS_PER_BAR < at ? [a, Math.floor(at / BEATS_PER_BAR) - 1] : null;
+    if (keepHead && keepHead[1] >= keepHead[0]) rests.push(keepHead);
+    if (to >= from && to < beats.length / BEATS_PER_BAR) rests.push([from, to]);
+  }
+  return { ...song, beats, markers, rests };
+}
+
+// Move a section label to another track beat.
+export function moveMarker(song, from, to) {
+  const m = (song.markers || []).find((x) => x.beat === from);
+  if (!m || from === to) return song;
+  return addMarker(removeMarker(song, from), to, m.name);
+}
+
 // ---------- talking to the writing agent ----------
 
 // The grid as text: one line per bar, beats split by " | ", "_" for an empty slot.
