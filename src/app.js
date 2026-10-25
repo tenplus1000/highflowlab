@@ -238,6 +238,7 @@ function stepWord(i, dir) {
   remember();
   const reopen = editor.isOpen;
   song = next;
+  grid.song = song;   // the grid draws from the song object it was given
   grid.update(i);
   grid.update(j);
   changed(false);
@@ -363,6 +364,7 @@ function renderGrid() {
 }
 
 function changed(structure = true, save = true) {
+  grid.song = song;
   if (structure) renderGrid();
   if (save) persist();
   $('#draft').textContent = toFourBeatDraft(song) || '（還沒有詞）';
