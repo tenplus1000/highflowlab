@@ -378,28 +378,24 @@ export class Editor {
       this.chips.append(b);
     }
 
-    this.insMode = 'section';
-    try { if (localStorage.getItem('highflowlab:insert-mode') === 'song') this.insMode = 'song'; } catch { /* no storage */ }
-    const modes = el.querySelectorAll('.ins-mode button');
-    const syncModes = () => { for (const b of modes) b.classList.toggle('on', b.dataset.mode === this.insMode); };
-    for (const b of modes) {
-      b.addEventListener('pointerdown', (e) => e.preventDefault());
-      b.addEventListener('click', () => {
-        this.insMode = b.dataset.mode;
-        try { localStorage.setItem('highflowlab:insert-mode', this.insMode); } catch { /* no storage */ }
-        syncModes();
-      });
-    }
-    syncModes();
+    // how many beats to insert (chips), then the push button does it
+    this.insN = 1;
+    const counts = [];
     for (const n of [1, 2, 3, 4]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip';
-      b.textContent = `+${n}`;
-      b.title = `在這一拍後面插 ${n} 拍空白`;
+      b.textContent = n;
       b.addEventListener('pointerdown', (e) => e.preventDefault());
-      b.addEventListener('click', () => { if (this.i !== null) this.onInsert(this.i, n, this.insMode); });
+      b.addEventListener('click', () => { this.insN = n; syncCounts(); });
+      counts.push(b);
       el.querySelector('.ins-n').append(b);
+    }
+    const syncCounts = () => { counts.forEach((b, k) => b.classList.toggle('on', k + 1 === this.insN)); };
+    syncCounts();
+    for (const b of el.querySelectorAll('.ins-mode button')) {
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => { if (this.i !== null) this.onInsert(this.i, this.insN, b.dataset.mode); });
     }
 
     this.input.addEventListener('compositionstart', () => { this.composing = true; });
