@@ -18,6 +18,15 @@ const water = new Water($('#water'), $('#grid'));
 
 let selection = null;   // [fromBeat, toBeat] in track beats
 
+$('#wave').addEventListener('dragstart', (e) => e.preventDefault());
+
+// Errors and interrupted drags go to the local server's log, so they can be looked at afterwards.
+function report(kind, detail = {}) {
+  try { navigator.sendBeacon('/api/log', JSON.stringify({ kind, ...detail })); } catch { /* no server */ }
+}
+window.addEventListener('error', (e) => report('error', { msg: e.message, at: `${e.filename}:${e.lineno}` }));
+window.addEventListener('unhandledrejection', (e) => report('rejection', { msg: String(e.reason) }));
+document.addEventListener('dragstart', (e) => report('native-drag', { on: e.target.className || e.target.nodeName, blocked: e.defaultPrevented }), true);
 const wave = new WaveView($('#wave'), {
   onSelect: (sel) => {
     selection = sel;
@@ -34,6 +43,7 @@ const wave = new WaveView($('#wave'), {
 });
 
 const grid = new Grid($('#grid'), {
+  onTrace: (kind, detail) => report(kind, detail),
   onTap: (x, y, s) => water.drop(x, y, s),
   onSelect: (i, e) => {
     if (e.shiftKey && anchor !== null) {

@@ -7,9 +7,10 @@ import {
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace }) {
     this.root = root;
     this.onMoveMarker = onMoveMarker;
+    this.onTrace = onTrace;
     this.onDrop = onDrop;
     this.drag = null;
     this.justDragged = false;
@@ -22,6 +23,9 @@ export class Grid {
     this.song = null;
     this.selected = null;
     this.now = null;
+    // Chrome's own drag and drop (the "not allowed" cursor, then everything snaps back)
+    // would take over a press-and-move here and cancel ours
+    root.addEventListener('dragstart', (e) => e.preventDefault());
     root.addEventListener('pointerdown', (e) => {
       const tag = e.target.closest('.section-tag');
       if (tag && !e.target.closest('.tag-edit')) { e.preventDefault(); this.startTagDrag(e, tag); return; }
@@ -108,6 +112,7 @@ export class Grid {
     const y0 = e.clientY;
     let ghost = null;
     let over = null;
+    getSelection()?.removeAllRanges();
     const move = (ev) => {
       if (!ghost) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
@@ -126,11 +131,12 @@ export class Grid {
       if (ev.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
       else if (ev.clientY < 50) window.scrollBy(0, -14);
     };
-    const up = () => {
+    const up = (ev) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       tag.classList.remove('dragging');
+      this.onTrace?.('tag-drag', { end: ev.type, moved: !!ghost, over: over ? Number(over.dataset.beat) : null, from });
       if (!ghost) return;
       ghost.remove();
       this.justDragged = true;
@@ -221,6 +227,7 @@ export class Grid {
       const tag = document.createElement('span');
       tag.className = 'section-tag';
       tag.dataset.beat = m.beat;
+      tag.draggable = false;
       tag.title = '點一下從這裡播 · 拖到別的格子換位置 · 按筆改名或刪除';
       const name = document.createElement('span');
       name.className = 'tag-name';

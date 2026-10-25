@@ -1,17 +1,20 @@
 """Serve the app locally (no browser caching), plus the writing agent:
     GET  /api/agent   → {"available": bool}
     POST /api/agent   {"grid": str, "message": str, "lyrics": str} → {"ok": ..., "result" | "error"}
+    POST /api/log     one line from the page → data/client-log.jsonl
 """
 
 import http.server
 import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+CLIENT_LOG = ROOT / "data" / "client-log.jsonl"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -40,6 +43,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/log":
+            # what the page saw (errors, interrupted drags), so problems on the writer's
+            # own browser can be read afterwards
+            length = int(self.headers.get("Content-Length") or 0)
+            line = self.rfile.read(min(length, 20_000)).decode("utf-8", "replace").replace("\n", " ")
+            CLIENT_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with CLIENT_LOG.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "ua": self.headers.get("User-Agent", "")[-40:], "event": line}, ensure_ascii=False) + "\n")
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path.split("?")[0] != "/api/agent":
             self.send_error(404)
             return

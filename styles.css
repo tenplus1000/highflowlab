@@ -647,7 +647,8 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   background: var(--marker);
   z-index: 2;
 }
-.section-tag { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.section-head, .section-tag { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.section-tag { touch-action: none; cursor: grab; }
 .section-tag.dragging { opacity: 0.35; }
 .tag-ghost {
   position: fixed;
