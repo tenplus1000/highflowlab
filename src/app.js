@@ -128,6 +128,7 @@ function syncControls() {
   const sixteenth = secPerBeat(song) / 4;
   const shift = Math.round(song.offset / sixteenth);
   $('#offset').textContent = shift === 0 ? '0' : `${shift > 0 ? '+' : '−'}${fraction(Math.abs(shift))} 拍`;
+  $('.shift').classList.toggle('moved', shift !== 0);
   const bars = song.beats.length / BEATS_PER_BAR;
   $('#bars-count').textContent = `${bars} 小節`;
   updatePlayLabel();

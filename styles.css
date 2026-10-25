@@ -233,7 +233,9 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 .beat-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .track.loaded .beat-name { color: var(--text); font-weight: 500; }
 .beat-len { font-family: var(--mono); color: var(--muted); font-size: 13px; }
-.range-info, .shift { display: flex; align-items: center; gap: 10px; }
+.range-info, .shift { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 2px 6px; }
+.shift.moved { background: rgba(255, 210, 122, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 210, 122, 0.5); }
+.shift.moved .offset-val { color: var(--playhead); font-weight: 500; }
 .range-val { font-family: var(--mono); font-size: 15px; color: var(--accent); }
 .offset-val { font-family: var(--mono); font-size: 13px; color: var(--muted); min-width: 52px; text-align: center; }
 .wave {
