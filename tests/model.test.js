@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   tokenize, beatFromText, beatToText, setSlotCount, minSlots, newSong, locate,
-  beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, barsToCover, withBars,
+  beatStart, slotStart, barToLine, toFourBeatDraft, bpmFromName, trackBars, withBars, setRange,
+  barAt, trackBeatAt,
   normalizeSong,
 } from '../src/model.js';
 
@@ -80,12 +81,27 @@ test('bpm is read from a file name', () => {
   assert.equal(bpmFromName('beat.wav'), null);
 });
 
-test('bars to cover a track, keeping filled beats', () => {
+test('bars in a track, keeping filled beats', () => {
   const song = newSong({ bpm: 120, bars: 1 });
-  assert.equal(barsToCover(song, 4), 2);
+  assert.equal(trackBars(song, 4), 2);
+  assert.equal(trackBars(song, 4.5), 3);
   song.beats[3] = beatFromText('a', 1);
   assert.equal(withBars(song, 0).beats.length, 4);
   assert.equal(withBars(song, 3).beats.length, 12);
+});
+
+test('a range of track bars becomes the grid', () => {
+  let song = newSong({ bpm: 120, bars: 2 });
+  song.beats[0] = beatFromText('我', 1);
+  song = setRange(song, 8, 5);
+  assert.equal(song.startBar, 5);
+  assert.equal(song.beats.length, 16);
+  assert.equal(song.beats[0].slots[0].t, '我');
+  assert.equal(beatStart(song, 0), 10);          // bar 5 at 120 bpm = 10 s
+  assert.deepEqual(locate(song, 10.6), { beat: 1, slot: 0 });
+  assert.equal(locate(song, 9.9), null);
+  assert.equal(barAt(song, 10.1), 5);
+  assert.equal(trackBeatAt(song, 10.6), 21);
 });
 
 test('normalizeSong repairs bad input', () => {

@@ -32,7 +32,7 @@
       <span class="play-icon"></span>
     </button>
     <div class="play-meta">
-      <span class="label">空白鍵播放</span>
+      <span class="label">空白鍵播放 · 起點</span>
       <span id="play-from" class="play-from">從頭</span>
     </div>
 
@@ -71,23 +71,24 @@
         <span id="beat-len" class="beat-len"></span>
         <input type="file" id="beat-file" accept="audio/*" hidden>
       </div>
-      <div class="offset">
-        <span class="label">第一拍</span>
-        <span id="offset" class="offset-val">0 ms</span>
+      <div class="range-info">
+        <span class="label">格子範圍</span>
+        <span id="range" class="range-val"></span>
+        <button type="button" class="btn small ghost" id="whole-track">整首</button>
       </div>
     </div>
     <canvas id="wave-all" class="wave wave-all"></canvas>
     <canvas id="wave-zoom" class="wave wave-zoom"></canvas>
-    <div class="nudges">
-      <button type="button" class="btn small" data-nudge="-1b">−1 拍</button>
-      <button type="button" class="btn small" data-nudge="-10">−10ms</button>
-      <button type="button" class="btn small" data-nudge="-1">−1ms</button>
-      <button type="button" class="btn small" data-nudge="1">+1ms</button>
-      <button type="button" class="btn small" data-nudge="10">+10ms</button>
-      <button type="button" class="btn small" data-nudge="1b">+1 拍</button>
-      <button type="button" class="btn small ghost" id="onset">對到第一個聲音</button>
+    <div class="track-foot">
+      <p class="track-tip">上面：拖過幾個小節＝格子範圍，拖亮邊可調頭尾。點一下＝從那裡開始播。<br>下面：範圍放大，點一下選起點。</p>
+      <div class="shift">
+        <span class="label">beat 對齊</span>
+        <button type="button" class="btn small" data-shift="-1" title="beat 提早 1/4 拍">−¼</button>
+        <span id="offset" class="offset-val">對齊</span>
+        <button type="button" class="btn small" data-shift="1" title="beat 延後 1/4 拍">+¼</button>
+        <button type="button" class="btn small ghost" id="shift-reset">歸零</button>
+      </div>
     </div>
-    <p class="track-tip">拖上面整條或下面的放大圖，把亮線對到第一拍。</p>
   </div>
 </section>
 

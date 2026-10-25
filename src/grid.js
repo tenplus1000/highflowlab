@@ -7,14 +7,17 @@ import {
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect }) {
+  constructor(root, { onTap, onSelect, onCue }) {
     this.root = root;
     this.onTap = onTap;
     this.onSelect = onSelect;
+    this.onCue = onCue;
+    this.cue = null;
     this.song = null;
     this.selected = null;
     this.now = null;
     root.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.row-head')) return;
       const cell = e.target.closest('.cell');
       if (!cell) return;
       const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
@@ -25,6 +28,8 @@ export class Grid {
       window.addEventListener('pointerup', up);
     });
     root.addEventListener('click', (e) => {
+      const head = e.target.closest('.row-head');
+      if (head) { this.onCue(Number(head.dataset.beat)); return; }
       const cell = e.target.closest('.cell');
       if (cell) this.onSelect(Number(cell.dataset.beat));
     });
@@ -40,9 +45,12 @@ export class Grid {
       row.className = 'row';
       const firstBar = (r * perRow) / BEATS_PER_BAR;
       const barsInRow = perRow / BEATS_PER_BAR;
-      const head = document.createElement('div');
+      const head = document.createElement('button');
+      head.type = 'button';
       head.className = 'row-head';
-      head.textContent = String(firstBar + 1);
+      head.dataset.beat = firstBar * BEATS_PER_BAR;
+      head.title = '從這一小節開始播';
+      head.textContent = String((song.startBar || 0) + firstBar + 1);
       row.append(head);
       const bars = document.createElement('div');
       bars.className = 'bars';
@@ -65,6 +73,14 @@ export class Grid {
     this.root.replaceChildren(frag);
     this.cells = Array.from(this.root.querySelectorAll('.cell'));
     if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
+    this.setCue(this.cue);
+  }
+
+  // Mark the beat playback will start from (grid beat index, or null when outside the grid).
+  setCue(i) {
+    this.root.querySelector('.cell.cue')?.classList.remove('cue');
+    this.cue = i;
+    if (i !== null && i >= 0) this.cells?.[i]?.classList.add('cue');
   }
 
   cell(i) {
@@ -97,7 +113,7 @@ export class Grid {
       surface.append(s);
     });
     el.replaceChildren(surface);
-    el.setAttribute('aria-label', `第 ${Math.floor(Number(el.dataset.beat) / BEATS_PER_BAR) + 1} 小節第 ${(Number(el.dataset.beat) % BEATS_PER_BAR) + 1} 拍 ${beatToText(beat) || '空'}`);
+    el.setAttribute('aria-label', `第 ${(this.song.startBar || 0) + Math.floor(Number(el.dataset.beat) / BEATS_PER_BAR) + 1} 小節第 ${(Number(el.dataset.beat) % BEATS_PER_BAR) + 1} 拍 ${beatToText(beat) || '空'}`);
   }
 
   update(i) {
@@ -192,10 +208,10 @@ export class Editor {
     });
   }
 
-  open(i, beat, anchor) {
+  open(i, beat, anchor, firstBar = 0) {
     this.i = i;
     this.n = beat.slots.length;
-    this.where.textContent = `第 ${Math.floor(i / BEATS_PER_BAR) + 1} 小節 · 第 ${(i % BEATS_PER_BAR) + 1} 拍`;
+    this.where.textContent = `第 ${firstBar + Math.floor(i / BEATS_PER_BAR) + 1} 小節 · 第 ${(i % BEATS_PER_BAR) + 1} 拍`;
     this.input.value = beatToText(beat);
     this.el.hidden = false;
     this.refreshChips(beat);

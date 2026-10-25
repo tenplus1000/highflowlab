@@ -68,7 +68,7 @@ export class Transport {
     }
 
     const spb = secPerBeat(song);
-    this.nextBeat = Math.max(0, Math.ceil((this.from - song.offset) / spb - 1e-6));
+    this.nextBeat = Math.ceil((this.from - beatStart(song, 0)) / spb - 1e-6);   // grid index, may be < 0
     this.end = Math.max(songEnd(song), this.buffer && this.useBeat ? this.buffer.duration : 0);
     this.schedule();
     this.timer = setInterval(() => this.schedule(), TICK_MS);
@@ -77,10 +77,12 @@ export class Transport {
   schedule() {
     const { ctx, song } = this;
     const horizon = ctx.currentTime + LOOKAHEAD;
-    while (this.nextBeat < song.beats.length) {
-      const at = this.toCtx(beatStart(song, this.nextBeat));
-      if (at > horizon) break;
-      if (this.metronome && at >= ctx.currentTime - 0.01) this.click(at, this.nextBeat % BEATS_PER_BAR === 0);
+    for (;;) {
+      const t = beatStart(song, this.nextBeat);
+      const at = this.toCtx(t);
+      if (at > horizon || t > this.end) break;
+      const downbeat = ((this.nextBeat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
+      if (this.metronome && at >= ctx.currentTime - 0.01) this.click(at, downbeat);
       this.nextBeat++;
     }
   }
@@ -151,12 +153,3 @@ export function peaks(buffer, buckets) {
   return out;
 }
 
-// First moment the track gets loud: a starting guess for where beat 1 lands.
-export function firstOnset(buffer) {
-  const d = buffer.getChannelData(0);
-  let max = 0;
-  for (let i = 0; i < d.length; i += 32) max = Math.max(max, Math.abs(d[i]));
-  const th = max * 0.08;
-  for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > th) return i / buffer.sampleRate;
-  return 0;
-}

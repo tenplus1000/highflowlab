@@ -17,7 +17,9 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     version: 1,
     title: '',
     bpm,
-    offset: 0,
+    offset: 0,          // fine shift of the whole beat track, seconds (shown to the writer in beats)
+    startBar: 0,        // bar of the beat track where the grid's first bar lands
+    cue: null,          // track beat where playback starts (null = start of the grid)
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -128,8 +130,9 @@ export function secPerBeat(song) {
   return 60 / song.bpm;
 }
 
+// Track time of grid beat i.
 export function beatStart(song, i) {
-  return song.offset + i * secPerBeat(song);
+  return song.offset + ((song.startBar || 0) * BEATS_PER_BAR + i) * secPerBeat(song);
 }
 
 export function slotStart(song, i, k) {
@@ -142,7 +145,7 @@ export function songEnd(song) {
 
 // Seconds on the beat track → { beat, slot }, or null outside the grid.
 export function locate(song, t) {
-  const x = (t - song.offset) / secPerBeat(song);
+  const x = (t - beatStart(song, 0)) / secPerBeat(song);
   if (x < 0) return null;
   const beat = Math.floor(x);
   if (beat >= song.beats.length) return null;
@@ -151,10 +154,29 @@ export function locate(song, t) {
   return { beat, slot };
 }
 
-export function barsToCover(song, seconds) {
+// How many bars the beat track has (a last partial bar counts).
+export function trackBars(song, seconds) {
   const span = seconds - song.offset;
   if (span <= 0) return 0;
-  return Math.ceil(span / (secPerBeat(song) * BEATS_PER_BAR));
+  return Math.ceil(span / (secPerBeat(song) * BEATS_PER_BAR) - 1e-6);
+}
+
+// Track bar under a track time (can be past the end).
+export function barAt(song, t) {
+  return Math.floor((t - song.offset) / (secPerBeat(song) * BEATS_PER_BAR));
+}
+
+// Track beat (counted from track bar 1) nearest to a track time.
+export function trackBeatAt(song, t) {
+  return Math.round((t - song.offset) / secPerBeat(song));
+}
+
+// Make the grid cover track bars from..to (inclusive). Lyrics stay with the grid,
+// so they move along when the start moves; filled bars are never dropped.
+export function setRange(song, from, to) {
+  const a = Math.max(0, Math.min(from, to));
+  const b = Math.max(from, to);
+  return { ...withBars(song, b - a + 1), startBar: a };
 }
 
 export function withBars(song, bars) {
@@ -215,7 +237,9 @@ export function normalizeSong(obj) {
     version: 1,
     title: typeof obj.title === 'string' ? obj.title : '',
     bpm: bpm >= 20 && bpm <= 400 ? bpm : base.bpm,
-    offset: Number.isFinite(Number(obj.offset)) ? Math.max(0, Number(obj.offset)) : 0,
+    offset: Number.isFinite(Number(obj.offset)) ? Number(obj.offset) : 0,
+    startBar: Number.isInteger(obj.startBar) && obj.startBar >= 0 ? obj.startBar : 0,
+    cue: Number.isInteger(obj.cue) && obj.cue >= 0 ? obj.cue : null,
     beatsPerRow: ROW_CHOICES.includes(obj.beatsPerRow) ? obj.beatsPerRow : base.beatsPerRow,
     beats: Array.isArray(obj.beats) ? obj.beats.map(cleanBeat) : base.beats,
   };

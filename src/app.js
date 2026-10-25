@@ -1,8 +1,8 @@
 import {
-  newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, barsToCover, withBars,
-  toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat,
+  newSong, normalizeSong, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, setRange,
+  toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, lastFilledBeat,
 } from './model.js';
-import { Transport, firstOnset } from './audio.js';
+import { Transport } from './audio.js';
 import { Water } from './water.js';
 import { WaveView } from './wave.js';
 import { Grid, Editor } from './grid.js';
@@ -13,12 +13,29 @@ const $ = (s) => document.querySelector(s);
 let song = loadSong() || newSong({ bpm: 90, bars: 8 });
 const transport = new Transport();
 const water = new Water($('#water'), $('#grid'));
-const wave = new WaveView($('#wave-all'), $('#wave-zoom'), (t) => setOffset(t));
-let beatName = '';
+
+const wave = new WaveView($('#wave-all'), $('#wave-zoom'), {
+  onRange: (a, b) => {
+    song = setRange(song, a, b);
+    if (song.beats.length / BEATS_PER_BAR !== b - a + 1) {
+      toast(`有詞的小節不會被切掉，格子保留到第 ${song.startBar + song.beats.length / BEATS_PER_BAR} 小節`);
+    }
+    if (song.cue !== null && !inGrid(song.cue)) song.cue = null;
+    closeEditor();
+    syncControls();
+    changed();
+    if (transport.playing) play();
+  },
+  onCue: (trackBeat) => setCue(trackBeat),
+});
 
 const grid = new Grid($('#grid'), {
   onTap: (x, y, s) => water.drop(x, y, s),
-  onSelect: (i) => openEditor(i),
+  onSelect: (i) => {
+    openEditor(i);
+    setCue(gridToTrack(i));
+  },
+  onCue: (i) => setCue(gridToTrack(i)),
 });
 
 const editor = new Editor($('#editor'), {
@@ -32,6 +49,7 @@ const editor = new Editor($('#editor'), {
     if (i >= song.beats.length) {
       song = withBars(song, song.beats.length / BEATS_PER_BAR + 1);
       renderGrid();
+      syncControls();
     }
     openEditor(i);
     const r = grid.cellEl(i).getBoundingClientRect();
@@ -43,16 +61,31 @@ const editor = new Editor($('#editor'), {
   onClose: () => closeEditor(),
 });
 
+// ---------- grid ↔ track ----------
+
+const gridToTrack = (i) => song.startBar * BEATS_PER_BAR + i;
+const trackToGrid = (b) => b - song.startBar * BEATS_PER_BAR;
+const inGrid = (b) => trackToGrid(b) >= 0 && trackToGrid(b) < song.beats.length;
+const cueBeat = () => (song.cue === null ? gridToTrack(0) : song.cue);
+
+function setCue(trackBeat) {
+  song.cue = Math.max(0, trackBeat);
+  const i = trackToGrid(song.cue);
+  grid.setCue(inGrid(song.cue) ? i : null);
+  wave.setCue(beatStart(song, i));
+  saveSong(song);
+  updatePlayLabel();
+  if (transport.playing) play();
+}
+
 function openEditor(i) {
   grid.select(i);
-  editor.open(i, song.beats[i], grid.cellEl(i));
-  updatePlayLabel();
+  editor.open(i, song.beats[i], grid.cellEl(i), song.startBar);
 }
 
 function closeEditor() {
   editor.close();
   grid.select(null);
-  updatePlayLabel();
 }
 
 document.addEventListener('pointerdown', (e) => {
@@ -63,6 +96,7 @@ document.addEventListener('pointerdown', (e) => {
 
 function renderGrid() {
   grid.render(song);
+  grid.setCue(inGrid(cueBeat()) ? trackToGrid(cueBeat()) : null);
   requestAnimationFrame(() => water.measure());
 }
 
@@ -71,14 +105,28 @@ function changed(structure = true) {
   saveSong(song);
   $('#draft').textContent = toFourBeatDraft(song) || '（還沒有詞）';
   wave.setSong(song);
+  wave.setCue(beatStart(song, trackToGrid(cueBeat())));
 }
 
 function syncControls() {
   $('#title').value = song.title;
   $('#bpm').value = fmt(song.bpm);
   for (const b of document.querySelectorAll('#rows button')) b.classList.toggle('on', Number(b.dataset.n) === song.beatsPerRow);
-  $('#offset').textContent = `${(song.offset * 1000).toFixed(0)} ms`;
-  $('#bars-count').textContent = `${song.beats.length / BEATS_PER_BAR} 小節`;
+  const sixteenth = secPerBeat(song) / 4;
+  const shift = Math.round(song.offset / sixteenth);
+  $('#offset').textContent = shift === 0 ? '對齊' : `${shift > 0 ? '+' : '−'}${fraction(Math.abs(shift))} 拍`;
+  const bars = song.beats.length / BEATS_PER_BAR;
+  $('#bars-count').textContent = `${bars} 小節`;
+  $('#range').textContent = `第 ${song.startBar + 1}–${song.startBar + bars} 小節`;
+  updatePlayLabel();
+}
+
+// 6 sixteenths → "1 2/4"
+function fraction(n) {
+  const whole = Math.floor(n / 4);
+  const rest = n % 4;
+  const part = rest === 0 ? '' : rest === 2 ? '1/2' : `${rest}/4`;
+  return whole && part ? `${whole} ${part}` : whole ? String(whole) : part;
 }
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
@@ -90,11 +138,10 @@ $('#title').addEventListener('input', (e) => { song.title = e.target.value; save
 function setBpm(v) {
   const bpm = Math.min(300, Math.max(30, Number(v)));
   if (!Number.isFinite(bpm)) return;
-  const pos = transport.position();
   song.bpm = Math.round(bpm * 100) / 100;
   syncControls();
   changed(false);
-  if (transport.playing) restart(pos);
+  if (transport.playing) play();
 }
 $('#bpm').addEventListener('change', (e) => setBpm(e.target.value));
 $('#bpm').addEventListener('keydown', (e) => {
@@ -126,22 +173,29 @@ $('#add-bars').addEventListener('click', () => {
   changed();
 });
 
-function setOffset(t) {
-  song.offset = Math.max(0, Math.round(t * 1000) / 1000);
-  syncControls();
-  changed(false);
-}
-for (const b of document.querySelectorAll('[data-nudge]')) {
+// shift the whole beat track against the grid, in sixteenths of a beat
+for (const b of document.querySelectorAll('[data-shift]')) {
   b.addEventListener('click', () => {
-    const v = b.dataset.nudge;
-    const d = v.endsWith('b') ? Number(v.slice(0, -1)) * secPerBeat(song) : Number(v) / 1000;
-    const pos = transport.position();
-    setOffset(song.offset + d);
-    if (transport.playing) restart(pos);
+    const step = secPerBeat(song) / 4;
+    song.offset = (Math.round(song.offset / step) + Number(b.dataset.shift)) * step;
+    syncControls();
+    changed(false);
+    if (transport.playing) play();
   });
 }
-$('#onset').addEventListener('click', () => {
-  if (transport.buffer) setOffset(firstOnset(transport.buffer));
+$('#shift-reset').addEventListener('click', () => {
+  song.offset = 0;
+  syncControls();
+  changed(false);
+  if (transport.playing) play();
+});
+$('#whole-track').addEventListener('click', () => {
+  if (!transport.buffer) return;
+  const total = trackBars(song, transport.buffer.duration);
+  song = setRange(song, 0, Math.max(0, total - 1));
+  closeEditor();
+  syncControls();
+  changed();
 });
 
 // mixer
@@ -154,31 +208,31 @@ click.addEventListener('click', () => {
 useBeat.addEventListener('click', () => {
   transport.useBeat = !transport.useBeat;
   useBeat.classList.toggle('on', transport.useBeat);
-  if (transport.playing) restart(transport.position());
+  if (transport.playing) play();
 });
 $('#click-vol').addEventListener('input', (e) => transport.setLevels(Number(e.target.value), transport.beatLevel));
 $('#beat-vol').addEventListener('input', (e) => transport.setLevels(transport.clickLevel, Number(e.target.value)));
 
 // ---------- beat file ----------
 
-async function takeFile(file, remember = true) {
+async function takeFile(file, fresh = true) {
   if (!file) return;
   toast(`讀取 ${file.name}…`);
   try {
     const buf = await transport.decode(await file.arrayBuffer());
-    beatName = file.name;
-    const fresh = remember;
     if (fresh) {
       const bpm = bpmFromName(file.name);
       if (bpm && bpm !== song.bpm) { song.bpm = bpm; toast(`從檔名讀到 ${bpm} BPM`); }
-      if (song.offset === 0) song.offset = Math.round(firstOnset(buf) * 1000) / 1000;
-      const bars = Math.max(song.beats.length / BEATS_PER_BAR, barsToCover(song, buf.duration));
-      song = withBars(song, bars);
+      const total = trackBars(song, buf.duration);
+      if (lastFilledBeat(song) < 0) {
+        song = setRange(song, 0, Math.max(0, total - 1));   // no lyrics yet: cover the whole track
+        song.cue = null;
+      }
       saveBeat(file.name, file);
     }
     $('#track').classList.add('loaded');
     $('#beat-name').textContent = file.name;
-    $('#beat-len').textContent = `${Math.floor(buf.duration / 60)}:${String(Math.floor(buf.duration % 60)).padStart(2, '0')}`;
+    $('#beat-len').textContent = `${trackBars(song, buf.duration)} 小節`;
     wave.setBuffer(buf);
     syncControls();
     changed();
@@ -202,32 +256,19 @@ drop.addEventListener('drop', (e) => {
 // ---------- playback ----------
 
 let raf = 0;
-
-function playFrom() {
-  if (grid.selected !== null) {
-    const bar = Math.floor(grid.selected / BEATS_PER_BAR);
-    return beatStart(song, bar * BEATS_PER_BAR);
-  }
-  return transport.buffer ? 0 : song.offset;
-}
+let lastRow = -1;
 
 function updatePlayLabel() {
-  const sel = grid.selected;
-  $('#play-from').textContent = transport.playing
-    ? '播放中'
-    : sel !== null ? `從第 ${Math.floor(sel / BEATS_PER_BAR) + 1} 小節` : '從頭';
+  const b = cueBeat();
+  $('#play-from').textContent = `第 ${Math.floor(b / BEATS_PER_BAR) + 1} 小節 · 第 ${(b % BEATS_PER_BAR) + 1} 拍`;
 }
 
 function play() {
-  transport.play(song, playFrom());
+  transport.play(song, Math.max(0, beatStart(song, trackToGrid(cueBeat()))));
   $('#play').classList.add('on');
-  updatePlayLabel();
+  lastRow = -1;
+  cancelAnimationFrame(raf);
   loop();
-}
-
-function restart(pos) {
-  if (pos === null) return;
-  transport.play(song, pos);
 }
 
 function stop() {
@@ -236,7 +277,6 @@ function stop() {
   grid.setNow(null);
   wave.setPlayhead(null);
   $('#play').classList.remove('on');
-  updatePlayLabel();
 }
 
 function loop() {
@@ -254,7 +294,6 @@ function loop() {
   raf = requestAnimationFrame(loop);
 }
 
-let lastRow = -1;
 function follow(beat) {
   const row = Math.floor(beat / song.beatsPerRow);
   if (row === lastRow) return;
@@ -317,9 +356,9 @@ function toast(msg) {
 
 // ---------- start ----------
 
+song.offset = Math.round(song.offset / (secPerBeat(song) / 4)) * (secPerBeat(song) / 4);  // older saves used seconds
 syncControls();
 changed();
-updatePlayLabel();
 loadBeat().then((saved) => {
   if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);
 });
