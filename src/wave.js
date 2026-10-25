@@ -56,10 +56,11 @@ export class WaveView {
     this.draw();
   }
 
+  // a little room before the start and after the end, so both edges stay visible
   fitAll() {
     if (!this.buffer) return;
-    this.t0 = 0;
-    this.span = this.buffer.duration;
+    this.span = this.buffer.duration * 1.04;
+    this.t0 = -this.buffer.duration * 0.02;
     this.draw();
   }
 
@@ -79,7 +80,7 @@ export class WaveView {
   zoom(factor, atTime) {
     if (!this.buffer) return;
     const min = secPerBeat(this.song) * 2;
-    const span = Math.min(this.buffer.duration, Math.max(min, this.span * factor));
+    const span = Math.min(this.buffer.duration * 1.04, Math.max(min, this.span * factor));
     const at = atTime ?? this.t0 + this.span / 2;
     const rel = (at - this.t0) / this.span;
     this.span = span;
@@ -88,7 +89,8 @@ export class WaveView {
   }
 
   clampStart(t) {
-    return Math.min(Math.max(t, 0), Math.max(0, this.buffer.duration - this.span));
+    const margin = this.span * 0.02;
+    return Math.min(Math.max(t, -margin), Math.max(-margin, this.buffer.duration + margin - this.span));
   }
 
   barSec() { return secPerBeat(this.song) * BEATS_PER_BAR; }
@@ -112,7 +114,7 @@ export class WaveView {
 
   bind() {
     const c = this.canvas;
-    let mode = null;        // 'pan' | 'select'
+    let mode = null;        // 'pan' | 'select' | 'cue'
     let downX = 0;
     let downT0 = 0;
     let anchor = 0;
@@ -148,6 +150,15 @@ export class WaveView {
         return;
       }
       c.setPointerCapture(e.pointerId);
+      const top = e.clientY - c.getBoundingClientRect().top;
+      // grab the start line, or click the ruler to put it there
+      if (this.nearCue(e.clientX) || top < RULER) {
+        mode = 'cue';
+        this.cue = this.song.offset + beatAt(e.clientX) * secPerBeat(this.song);
+        c.classList.add('dragging');
+        this.draw();
+        return;
+      }
       const now = performance.now();
       const second = now - lastDown.at < 400 && Math.abs(e.clientX - lastDown.x) < 8;
       lastDown = second ? { at: 0, x: -99 } : { at: now, x: e.clientX };
@@ -166,7 +177,16 @@ export class WaveView {
 
     c.addEventListener('pointermove', (e) => {
       if (!ready()) return;
-      if (!mode) { c.style.cursor = this.flagAt(e) ? 'pointer' : ''; return; }
+      if (!mode) {
+        const top = e.clientY - c.getBoundingClientRect().top;
+        c.style.cursor = this.flagAt(e) ? 'pointer' : this.nearCue(e.clientX) ? 'ew-resize' : top < RULER ? 'pointer' : '';
+        return;
+      }
+      if (mode === 'cue') {
+        this.cue = this.song.offset + beatAt(e.clientX) * secPerBeat(this.song);
+        this.draw();
+        return;
+      }
       if (mode === 'pan') {
         this.t0 = this.clampStart(downT0 - ((e.clientX - downX) / c.clientWidth) * this.span);
         this.draw();
@@ -179,6 +199,10 @@ export class WaveView {
     });
 
     const end = () => {
+      if (mode === 'cue') {
+        c.classList.remove('dragging');
+        this.onCue(Math.max(0, (this.cue - this.song.offset) / secPerBeat(this.song)));
+      }
       if (mode === 'select') {
         this.onSelect(this.sel);
         this.onCue(this.sel ? this.sel[0] : anchor);
@@ -189,6 +213,12 @@ export class WaveView {
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
+  }
+
+  nearCue(clientX) {
+    if (this.cue === null) return false;
+    const r = this.canvas.getBoundingClientRect();
+    return Math.abs(clientX - r.left - this.xOf(this.cue, r.width)) < 8;
   }
 
   flagAt(e) {
@@ -348,18 +378,24 @@ export class WaveView {
       this.flags.push({ x0, x1, beat: m.beat });
     }
 
-    // start marker
+    // outside the file
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    if (x(0) > 0) ctx.fillRect(0, 0, x(0), h);
+    if (x(dur) < w) ctx.fillRect(x(dur), 0, w - x(dur), h);
+
+    // start line (drag it, or click the ruler)
     if (this.cue !== null) {
       const cx = Math.round(x(this.cue));
       ctx.fillStyle = c.head;
+      ctx.fillRect(cx - 1, 0, 2, h);
       ctx.beginPath();
-      ctx.moveTo(cx - 6, RULER - 9);
-      ctx.lineTo(cx + 6, RULER - 9);
+      ctx.moveTo(cx - 7, 0);
+      ctx.lineTo(cx + 7, 0);
+      ctx.lineTo(cx + 7, RULER - 8);
       ctx.lineTo(cx, RULER);
+      ctx.lineTo(cx - 7, RULER - 8);
+      ctx.closePath();
       ctx.fill();
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(cx, RULER, 1, body);
-      ctx.globalAlpha = 1;
     }
     if (this.playhead !== null) {
       ctx.fillStyle = c.head;

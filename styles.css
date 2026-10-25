@@ -247,6 +247,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   overscroll-behavior: contain;
 }
 .wave.grabbing { cursor: grabbing !important; }
+.wave.dragging { cursor: ew-resize !important; }
 .sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .sel-info { font-family: var(--mono); font-size: 13px; color: var(--accent); flex: 1; min-width: 0; }
 .btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
