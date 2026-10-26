@@ -872,8 +872,13 @@ body.painting .rhymes-bar .btn, body.singing .singer-bar .btn { padding: 5px 4px
 body.singing .singer-bar .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 body.painting #grid, body.singing #grid { padding-left: 86px; }
 .bar-spacer { height: 0; }
-body.painting .grid .cell { cursor: crosshair; }
-body.painting .grid .slot:not(.rest):hover { outline: 1.5px dashed var(--text); outline-offset: -3px; border-radius: 6px; }
+body.painting:not(.paint-idle) .grid .cell { cursor: crosshair; }
+body.paint-idle .slot.rh:not(.hot) { opacity: 1; }
+.rhyme.idle .rh-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); opacity: 1; }
+.rhyme.idle.on { --rh: var(--text); }
+body.painting .rhymes:not(.expanded) .rhyme.extra { display: none; }
+.rhyme.more { justify-content: center; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
+body.painting:not(.paint-idle) .grid .slot:not(.rest):hover { outline: 1.5px dashed var(--text); outline-offset: -3px; border-radius: 6px; }
 
 /* ---------- playing: a thin bar at the top ---------- */
 

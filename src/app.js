@@ -73,6 +73,8 @@ const grid = new Grid($('#grid'), {
       if (picked.has(i)) picked.delete(i); else picked.add(i);
       anchor = i;
       closeEditor();
+    } else if (editor.isOpen && editor.i === i) {
+      // a click on the beat already open (say the third of a quick triple) leaves it open
     } else {
       picked = new Set([i]);
       anchor = i;
@@ -763,7 +765,7 @@ drop.addEventListener('drop', (e) => {
 // Pick a group, then sweep over syllables to put them in it; a syllable can be in several groups.
 // The palette shows every group up to the highest one in use, plus one new group to start.
 
-$('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? null : 'erase'));
+$('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? 'none' : 'erase'));
 $('#rhyme-done').addEventListener('click', () => setPaint(null));
 
 // A palette floating on the left leaves a gap of its own height, so the page does not jump.
@@ -772,16 +774,31 @@ function floatBar(bar, spacer, on) {
   if (!on) spacer.style.height = '';
 }
 
+// value: a group, 'erase', 'none' (palette out but cells click as usual), or null (palette back).
+let paintOpen = false;
+const RECENT_KEY = 'highflowlab:rhymeRecent';
+let rhymeRecent = (() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } })();
+let rhymeMore = false;   // the groups not used lately, shown
+
 function setPaint(value) {
-  floatBar($('#rhyme-bar'), $('#rhyme-spacer'), value !== null);
-  grid.paint = value;
-  if (value !== null) { closeEditor(); if (grid.sing !== null) setSing(null); }
-  document.body.classList.toggle('painting', value !== null);
+  paintOpen = value !== null;
+  floatBar($('#rhyme-bar'), $('#rhyme-spacer'), paintOpen);
+  grid.paint = value === 'none' ? null : value;
+  if (Number.isInteger(value)) {
+    rhymeRecent = [value, ...rhymeRecent.filter((g) => g !== value)].slice(0, 20);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(rhymeRecent)); } catch { /* no storage */ }
+  }
+  if (grid.paint !== null) { closeEditor(); if (grid.sing !== null) setSing(null); }
+  if (!paintOpen) rhymeMore = false;
+  document.body.classList.toggle('painting', paintOpen);
+  document.body.classList.toggle('paint-idle', value === 'none');
   $('#rhyme-erase').classList.toggle('on', value === 'erase');
-  $('#rhyme-done').hidden = value === null;
+  $('#rhyme-done').hidden = !paintOpen;
   $('#rhyme-tip').textContent = value === null
     ? '選一組顏色開始標 · 拖顏色到別組的位置＝換順序'
-    : value === 'erase'
+    : value === 'none'
+      ? '不標：點格子照常選取、編輯 · 選一組再開始標'
+      : value === 'erase'
       ? '拖過字＝拿掉它所有的組 · Esc 結束'
       : `拖過字＝加進 ${rhymeName(value)} 組（連著拖＝多押；在別組的字也可以再加）· 從已在這組的字開始拖＝拿出這組 · 1–9 換組、N 新的一組、0 橡皮擦 · Esc 結束`;
   placeDot();
@@ -802,12 +819,28 @@ function syncRhymes() {
   const shown = Math.max(groups.length, Number.isInteger(grid.paint) ? grid.paint + 1 : 0);
   const box = $('#rhymes');
   box.replaceChildren();
+  if (paintOpen) {
+    // 'none': the palette stays out, cells click as usual
+    const idle = document.createElement('button');
+    idle.type = 'button';
+    idle.className = `rhyme idle${grid.paint === null ? ' on' : ''}`;
+    idle.innerHTML = '<span class="rh-dot"></span><span class="rh-name">不標</span>';
+    idle.title = '不標：點格子照常選取、編輯，工具列留著';
+    idle.addEventListener('click', () => setPaint('none'));
+    box.append(idle);
+  }
+  // floating, only the five groups used last show (and the one being marked); the rest fold away
+  const lately = new Set(rhymeRecent.filter((g) => g < shown).slice(0, 5));
+  for (let n = 0; n < shown && lately.size < 5; n++) lately.add(n);   // fewer used lately: fill up from A
+  let folded = 0;
   for (let n = 0; n <= shown; n++) {
     const list = groups[n] || [];
     const fresh = n === shown;
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `rhyme${list.length ? ' used' : ''}${fresh ? ' add' : ''}${grid.paint === n ? ' on' : ''}`;
+    const extra = paintOpen && !fresh && grid.paint !== n && !lately.has(n);
+    if (extra) folded++;
+    b.className = `rhyme${list.length ? ' used' : ''}${fresh ? ' add' : ''}${grid.paint === n ? ' on' : ''}${extra ? ' extra' : ''}`;
     b.dataset.r = n;
     b.style.setProperty('--rh', rhymeColor(n, song));
     b.innerHTML = '<span class="rh-dot"></span><span class="rh-name"></span><span class="rh-count"></span>';
@@ -821,10 +854,19 @@ function syncRhymes() {
     b.addEventListener('click', (e) => {
       if (rhymeDragged) { rhymeDragged = false; return; }
       if (e.target.closest('.rh-dot')) { openColors(n, b); return; }
-      setPaint(grid.paint === n ? null : n);
+      setPaint(grid.paint === n ? (paintOpen ? 'none' : null) : n);
     });
     box.append(b);
   }
+  if (folded) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'rhyme more';
+    more.textContent = rhymeMore ? '收起 ▴' : `其他 ${folded} 組 ▾`;
+    more.addEventListener('click', () => { rhymeMore = !rhymeMore; syncRhymes(); });
+    box.insertBefore(more, box.querySelector('.rhyme.add'));
+  }
+  box.classList.toggle('expanded', rhymeMore);
 }
 
 // Press a group's colour dot to pick its colour from the palette. A colour another group
@@ -938,6 +980,7 @@ $('#rhymes').addEventListener('pointerdown', (e) => {
     const fresh = chip.classList.contains('add');
     if (fresh) setPaint(to);                       // a new group put in place: start marking it
     else if (Number.isInteger(grid.paint)) setPaint(moved.map(grid.paint));
+    rhymeRecent = rhymeRecent.map(moved.map);
     toast(`${rhymeName(from)} 組移到 ${rhymeName(to)}，中間的往後挪一格（Ctrl+Z 可復原）`);
   };
   window.addEventListener('pointermove', move);
@@ -956,7 +999,7 @@ $('#singer-done').addEventListener('click', () => setSing(null));
 function setSing(value) {
   floatBar($('#singer-bar'), $('#singer-spacer'), value !== null);
   grid.sing = value;
-  if (value !== null) { closeEditor(); if (grid.paint !== null) setPaint(null); }
+  if (value !== null) { closeEditor(); if (paintOpen) setPaint(null); }
   document.body.classList.toggle('singing', value !== null);
   $('#singer-erase').classList.toggle('on', value === 'erase');
   $('#singer-done').hidden = value === null;
@@ -1231,7 +1274,7 @@ function follow(beat) {
 $('#play').addEventListener('click', () => (transport.playing ? stop() : play()));
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
-  if (e.key === 'Escape' && grid.paint !== null && !typing) { setPaint(null); return; }
+  if (e.key === 'Escape' && paintOpen && !typing && !picked.size) { setPaint(null); return; }
   if (e.key === 'Escape' && grid.sing !== null && !typing) { setSing(null); return; }
   if (grid.paint !== null && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
