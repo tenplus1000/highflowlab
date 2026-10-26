@@ -1740,20 +1740,36 @@ $('#export').addEventListener('click', () => {
   download(`${name}.hfl.json`, JSON.stringify(song, null, 1));
 });
 $('#import').addEventListener('click', () => $('#import-file').click());
+// A song file from disk becomes a new song of its own; the one open stays as it is.
+// (Without the local server there is only one song, so it replaces it, one Ctrl+Z away.)
 $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
+  e.target.value = '';
   if (!f) return;
+  let opened;
   try {
-    remember('import-file');
-    song = normalizeSong(JSON.parse(await f.text()));
-    closeEditor();
-    syncControls();
-    changed();
-    toast(`已開啟 ${f.name}`);
+    opened = normalizeSong(JSON.parse(await f.text()));
   } catch {
     toast('這個檔案不是 highflowlab 的歌');
+    return;
   }
-  e.target.value = '';
+  if (files.on) {
+    const title = opened.title || f.name.replace(/\.hfl\.json$|\.json$/i, '');
+    try {
+      const made = await files.create(title, opened);
+      toast(`開成新的一首：${made.id}`);
+      switchSong(made.id);
+    } catch (err) {
+      toast(`沒有開成：${err.message || err}`);
+    }
+    return;
+  }
+  remember('import-file');
+  song = opened;
+  closeEditor();
+  syncControls();
+  changed();
+  toast(`已開啟 ${f.name}（Ctrl+Z 回到原本的）`);
 });
 $('#copy-draft').addEventListener('click', async () => {
   try {
