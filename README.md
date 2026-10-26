@@ -60,6 +60,19 @@ HFL_CODEX_TIMEOUT=300                   # optional, seconds
 
 Each call is logged to `data/agent-log.jsonl`.
 
+## Import a song from YouTube
+
+Audio and subtitles become a new song file you can play as karaoke and then fix by hand:
+
+```sh
+.venv/bin/python tools/yt_import.py <url> [--bpm N] [--offset seconds] [--folder path] [--title name]
+```
+
+Hand-made subtitles are preferred over automatic ones; word timing is used when the subtitles
+have it, otherwise each line's syllables are spread over the line. BPM comes from `--bpm`, the
+title or description, or detection (it stops and asks when detection is unsure). It never
+overwrites a song: a taken name gets `-2`.
+
 ## Rhyme baseline
 
 How far a dictionary gets on the rhymes you marked, with no model: pypinyin looks up each
