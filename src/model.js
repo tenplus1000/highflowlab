@@ -651,6 +651,26 @@ export function gridText(song) {
   return lines.join('\n');
 }
 
+// The bars holding the picked beats (grid indices), as gridText writes them, the picked beats
+// in 【】. Empty when nothing is picked.
+export function selectionText(song, picked) {
+  const list = [...picked].filter((i) => song.beats[i]).sort((x, y) => x - y);
+  if (!list.length) return '';
+  const lead = song.startBar || 0;
+  const bars = [...new Set(list.map((i) => Math.floor(i / BEATS_PER_BAR)))];
+  const lines = bars.map((bar) => {
+    const beats = [];
+    for (let k = 0; k < BEATS_PER_BAR; k++) {
+      const i = bar * BEATS_PER_BAR + k;
+      const beat = song.beats[i];
+      const text = beat && beat.slots.some(Boolean) ? beatToText(beat) : '_';
+      beats.push(picked.has(i) ? `【${text}】` : text);
+    }
+    return `${lead + bar + 1}: ${beats.join(' | ')}`;
+  });
+  return lines.join('\n');
+}
+
 // Apply the agent's answer: rewritten bars, new labels, new parts without vocals (all 1-based).
 export function applyAgent(song, result) {
   let out = { ...song, beats: song.beats.slice() };

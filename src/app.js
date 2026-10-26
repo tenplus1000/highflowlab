@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
+  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -304,6 +304,8 @@ function moveLabel(from, to) {
 
 function syncPicked() {
   grid.setPicked(picked);
+  placeDot();
+  syncSelectionNote();
   $('#pick-count').textContent = picked.size ? `選了 ${picked.size} 格` : '';
   $('#pick-clear').disabled = !picked.size;
 }
@@ -450,13 +452,14 @@ function closeEditor() {
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
-  if (!e.target.closest('.cell, #editor, .grid-foot, .toast') && picked.size) { picked = new Set(); syncPicked(); }
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot') && picked.size) { picked = new Set(); syncPicked(); }
 });
 
 // ---------- render & save ----------
 
 function renderGrid() {
   grid.render(song);
+  placeDot();
   syncPicked();
   grid.setCue(inGrid(cueBeat()) ? Math.floor(trackToGrid(cueBeat())) : null);
   requestAnimationFrame(() => water.measure());
@@ -1208,6 +1211,7 @@ function follow(beat) {
   const row = Math.floor(beat / song.beatsPerRow);
   if (row === lastRow) return;
   lastRow = row;
+  placeDot();
   const r = grid.cellEl(beat).getBoundingClientRect();
   if (r.top < 90 || r.bottom > window.innerHeight - 60) {
     window.scrollBy({ top: r.top - window.innerHeight * 0.3, behavior: 'smooth' });
@@ -1343,9 +1347,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !pasteBox.hidden) pasteBox.hidden = true;
 });
 
-// ---------- writing agent ----------
+// ---------- the agent: a dot that walks down the rows, a window to talk in ----------
+// One-turn helpers (claude 1/2, codex 1/2) read the grid and answer with bars; a room member is
+// an agent with its own context, reached through the room, that edits the song file itself.
 
 const agentLog = $('#agent-log');
+const agentWin = $('#agent-win');
+const agentDot = $('#agent-dot');
+const AGENT_KEY = 'highflowlab:agent';
+const agentPrefs = (() => { try { return JSON.parse(localStorage.getItem(AGENT_KEY)) || {}; } catch { return {}; } })();
+const saveAgentPrefs = () => { try { localStorage.setItem(AGENT_KEY, JSON.stringify(agentPrefs)); } catch { /* no storage */ } };
+let agentWho = agentPrefs.who || 'claude';
+let agentChoices = [];   // [{key, label, ok, room?, online?}]
 
 function say(kind, text) {
   const el = document.createElement('div');
@@ -1356,22 +1369,125 @@ function say(kind, text) {
   return el;
 }
 
-fetch('/api/agent').then((r) => r.json()).then((d) => {
-  $('#agent').classList.toggle('off', !d.available);
-  $('#agent-state').textContent = d.available ? '' : '這台沒有設定 Codex（local.env），agent 關著';
-}).catch(() => {
-  $('#agent').classList.add('off');
-  $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
+function syncWho() {
+  const box = $('#aw-who');
+  box.replaceChildren();
+  for (const c of agentChoices) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `${c.room ? 'room' : ''}${c.room && !c.online ? ' off' : ''}${c.key === agentWho ? ' on' : ''}`;
+    b.textContent = c.label;
+    b.disabled = !c.ok;
+    b.title = c.room ? `房間裡的 ${c.label}：有自己的上下文，直接改歌檔${c.online ? '' : '（現在下線，訊息會留著）'}` : `${c.label}：看格子、回一次答案`;
+    b.addEventListener('click', () => { agentWho = c.key; agentPrefs.who = c.key; saveAgentPrefs(); syncWho(); });
+    box.append(b);
+  }
+}
+
+async function loadAgents() {
+  try {
+    const d = await (await fetch('/api/agent')).json();
+    agentChoices = (d.backends || []).map((b) => ({ ...b }));
+    for (const m of d.room?.members || []) agentChoices.push({ key: `room:${m.name}`, label: m.name, ok: true, room: true, online: m.online });
+    if (d.room?.id) $('#agent-state').textContent = `房間成員在 ${d.room.name}（${d.room.id}）`;
+  } catch {
+    agentChoices = [];
+    $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
+  }
+  if (!agentChoices.some((c) => c.key === agentWho && c.ok)) agentWho = agentChoices.find((c) => c.ok)?.key || agentWho;
+  syncWho();
+}
+
+function syncSelectionNote() {
+  const list = [...picked].sort((a, b) => a - b);
+  $('#aw-sel').innerHTML = list.length
+    ? `會附上選的 <b>${list.length} 格</b>（${beatName(gridToTrack(list[0]))}${list.length > 1 ? ` → ${beatName(gridToTrack(list[list.length - 1]))}` : ''}）`
+    : '沒有選格子：它會看整首';
+}
+
+function openAgent() {
+  agentWin.hidden = false;
+  agentDot.classList.remove('unread');
+  placeWin(agentPrefs.x ?? 24, agentPrefs.y ?? Math.max(80, window.innerHeight - 460));
+  syncSelectionNote();
+  loadAgents();
+  $('#agent-msg').focus({ preventScroll: true });
+}
+
+function placeWin(x, y) {
+  const w = agentWin.offsetWidth || 420;
+  const h = agentWin.offsetHeight || 300;
+  const left = Math.min(Math.max(4, x), window.innerWidth - w - 4);
+  const top = Math.min(Math.max(4, y), window.innerHeight - Math.min(h, 120));
+  agentWin.style.left = `${left}px`;
+  agentWin.style.top = `${top}px`;
+  return [left, top];
+}
+
+agentDot.addEventListener('click', () => (agentWin.hidden ? openAgent() : (agentWin.hidden = true)));
+$('#aw-close').addEventListener('click', () => { agentWin.hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !agentWin.hidden && e.target.closest('#agent-win')) agentWin.hidden = true; });
+
+// drag the window by its head; it stays where it was left
+$('.aw-head').addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button')) return;
+  e.preventDefault();
+  const r = agentWin.getBoundingClientRect();
+  const dx = e.clientX - r.left;
+  const dy = e.clientY - r.top;
+  const move = (ev) => { [agentPrefs.x, agentPrefs.y] = placeWin(ev.clientX - dx, ev.clientY - dy); };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    saveAgentPrefs();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
 });
 
+// The dot sits left of a row: the one playing, else the picked one, else the first one in view.
+function placeDot() {
+  cancelAnimationFrame(placeDot.raf);
+  placeDot.raf = requestAnimationFrame(() => {
+    if (!grid.cells) return;
+    let row = null;
+    const at = transport.playing && grid.now ? grid.now.beat : picked.size ? Math.min(...picked) : null;
+    if (at !== null) row = grid.cellEl(at)?.closest('.row');
+    if (!row) {
+      for (const el of document.querySelectorAll('#grid .row')) {
+        if (el.getBoundingClientRect().bottom > 70) { row = el; break; }
+      }
+    }
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    const g = $('#grid').getBoundingClientRect();
+    const dot = $('#agent-dot');   // (also called from early in the page's start)
+    dot.style.left = `${Math.max(12, g.left - 12) + window.scrollX}px`;
+    dot.style.top = `${r.top + r.height / 2 + window.scrollY}px`;
+  });
+}
+window.addEventListener('scroll', () => { if (!transport.playing && !picked.size) placeDot(); }, { passive: true });
+window.addEventListener('resize', placeDot);
+
 let agentBusy = false;
-$('#agent-send').addEventListener('click', async () => {
+$('#agent-send').addEventListener('click', sendAgent);
+$('#agent-msg').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); sendAgent(); }
+});
+
+async function sendAgent() {
   const text = $('#agent-msg').value.trim();
   if (!text || agentBusy) return;
+  const choice = agentChoices.find((c) => c.key === agentWho);
+  if (!choice?.ok) { say('err', '先選一個 agent'); return; }
+  const selection = selectionText(song, picked);
+  say('me', text + (selection ? `\n（附上選的 ${picked.size} 格）` : ''));
+  $('#agent-msg').value = '';
+  if (choice.room) { await sendToRoom(choice, text, selection); return; }
   agentBusy = true;
+  agentDot.classList.add('busy');
   $('#agent-send').disabled = true;
-  say('me', text);
-  const wait = say('wait', 'Codex 在看格子');
+  const wait = say('wait', `${choice.label} 在看格子`);
   // a pasted draft (several lines, or section headers) goes as lyrics; a short line is an instruction
   const looksLikeDraft = text.split('\n').length >= 4 || /^(hook|verse|v\d|pre-?hook)/im.test(text);
   const started = performance.now();
@@ -1379,7 +1495,8 @@ $('#agent-send').addEventListener('click', async () => {
     const res = await fetch('/api/agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ grid: gridText(song), message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '' }),
+      body: JSON.stringify({ backend: choice.key, grid: gridText(song), selection,
+        message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '' }),
     });
     const out = await res.json();
     wait.remove();
@@ -1390,16 +1507,55 @@ $('#agent-send').addEventListener('click', async () => {
     syncControls();
     changed();
     const secs = Math.round((performance.now() - started) / 1000);
-    say('it', `${out.result.reply || '改好了'}\n（改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
-    $('#agent-msg').value = '';
+    say('it', `${out.result.reply || '改好了'}\n（${choice.label}，改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
+    if (agentWin.hidden) agentDot.classList.add('unread');
   } catch (err) {
     wait.remove();
     say('err', `連不上 agent：${err.message || err}`);
   } finally {
     agentBusy = false;
+    agentDot.classList.remove('busy');
     $('#agent-send').disabled = false;
   }
-});
+}
+
+// A room member answers in the room, maybe minutes later: watch for its posts after ours.
+async function sendToRoom(choice, text, selection) {
+  const name = choice.label;
+  await files.flush();   // it reads the file: let it see what is on screen
+  let seq;
+  try {
+    const res = await fetch('/api/agent/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, message: text, song: files.id, selection }),
+    });
+    const out = await res.json();
+    if (!res.ok) { say('err', out.error || '送不到房間'); return; }
+    seq = out.seq;
+  } catch (err) {
+    say('err', `送不到房間：${err.message || err}`);
+    return;
+  }
+  const wait = say('wait', `已送到房間，等 ${name} 回${choice.online ? '' : '（它現在下線，上線後才會看到）'}`);
+  agentDot.classList.add('busy');
+  const until = Date.now() + 30 * 60 * 1000;
+  const poll = async () => {
+    try {
+      const d = await (await fetch(`/api/agent/room?name=${encodeURIComponent(name)}&since=${seq}`)).json();
+      if (d.replies?.length) {
+        wait.remove();
+        agentDot.classList.remove('busy');
+        for (const r of d.replies) say('it', `${name}：${r.text.replace(/^@\S+\s*/, '')}`);
+        if (agentWin.hidden) agentDot.classList.add('unread');
+        return;
+      }
+    } catch { /* keep trying */ }
+    if (Date.now() < until) setTimeout(poll, 3000);
+    else { wait.remove(); agentDot.classList.remove('busy'); say('err', `${name} 30 分鐘沒有回，房間裡看得到後續`); }
+  };
+  setTimeout(poll, 3000);
+}
 
 // ---------- save / load files ----------
 

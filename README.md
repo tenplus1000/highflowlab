@@ -48,14 +48,22 @@ file. Page errors and interrupted drags are logged to `data/client-log.jsonl`.
 
 ## The writing agent (optional)
 
-`tools/serve.py` also runs a small agent: paste a draft or type an instruction, and one
-Codex CLI turn reads the grid and rewrites the bars it should. Codex runs inside bubblewrap
-with every tool off. Turn it on with a `local.env` in the repo root (not committed):
+The dot left of the rows (it walks down with playback) opens a window you can drag anywhere.
+Whatever beats are picked go along with the message. Choose who answers:
+
+- **claude 1 / claude 2 / codex 1 / codex 2** (the number is which login, as in the sample
+  picker): one turn that reads the grid and rewrites bars. Codex runs inside bubblewrap with
+  every tool off; Claude runs with no tools, no MCP servers and no settings.
+- **A member of the room** (agent-rooms on this machine): an agent with its own context gets the
+  message in the room, edits the song file itself, and its answer shows up in the window.
+
+All optional, in a `local.env` in the repo root (not committed):
 
 ```
-HFL_CODEX_HOME=/path/to/a/codex/home   # a logged-in Codex home
-HFL_CODEX_MODEL=                        # optional
-HFL_CODEX_TIMEOUT=300                   # optional, seconds
+HFL_CODEX_HOMES=codex1=/home/me/.codex:codex9=/path/to/another/codex/home
+HFL_CLAUDE_HOMES=claude1=:claude9=/path/to/another/claude/config
+HFL_CODEX_MODEL=   HFL_CLAUDE_MODEL=sonnet   HFL_AGENT_TIMEOUT=300
+HFL_ROOMS_URL=http://127.0.0.1:8775   HFL_ROOM=R28   HFL_ROOMS_USER=alex
 ```
 
 Each call is logged to `data/agent-log.jsonl`.

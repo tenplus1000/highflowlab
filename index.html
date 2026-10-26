@@ -143,19 +143,6 @@
   <button type="button" class="btn" id="add-bars">＋ 4 小節</button>
 </div>
 
-<section class="panel agent" id="agent">
-  <div class="agent-head">
-    <h2>填詞 agent <span class="agent-model">Codex</span></h2>
-    <span id="agent-state" class="label"></span>
-  </div>
-  <div id="agent-log" class="agent-log"></div>
-  <textarea id="agent-msg" spellcheck="false" placeholder="跟 agent 說要怎麼改，或直接把四拍稿貼進來。例如：照第 9–12 小節的放法，把 Hook 每一次都改成一樣"></textarea>
-  <div class="agent-actions">
-    <span class="label">它看得到整首的格子；改完可以 Ctrl+Z 復原</span>
-    <button type="button" class="btn primary" id="agent-send">送出</button>
-  </div>
-</section>
-
 <section class="panel draft">
   <div class="draft-head">
     <h2>四拍稿</h2>
@@ -222,6 +209,23 @@
       <button type="button" class="btn ghost" id="paste-cancel">取消</button>
       <button type="button" class="btn primary" id="paste-go">填入</button>
     </div>
+  </div>
+</div>
+
+<button type="button" id="agent-dot" class="agent-dot" title="跟 agent 講話（它會看到你選的格子）" aria-label="跟 agent 講話"><span></span></button>
+
+<div id="agent-win" class="agent-win" hidden>
+  <div class="aw-head" title="拖這裡移動">
+    <span class="aw-title">Agent</span>
+    <div id="aw-who" class="aw-who"></div>
+    <button type="button" class="aw-close" id="aw-close" aria-label="收起來">×</button>
+  </div>
+  <div id="agent-log" class="agent-log"></div>
+  <div id="aw-sel" class="aw-sel"></div>
+  <textarea id="agent-msg" spellcheck="false" placeholder="例如：把第二句改成跟第一句一樣的排法。也可以直接貼四拍稿"></textarea>
+  <div class="agent-actions">
+    <span id="agent-state" class="label"></span>
+    <button type="button" class="btn primary" id="agent-send">送出</button>
   </div>
 </div>
 

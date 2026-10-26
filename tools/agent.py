@@ -1,21 +1,25 @@
-"""The writing agent: one Codex CLI turn that reads the grid (and any pasted lyrics)
-and answers with the bars it wants to rewrite.
+"""The writing agent: one turn of Codex or Claude that reads the grid (any pasted lyrics, the
+beats the writer picked) and answers with the bars it wants to rewrite.
 
-Codex runs locked in bubblewrap: it sees the system, its own Node install and the login
-files of one Codex home, nothing else; environment cleared; network kept (it talks to
-OpenAI); every Codex tool switched off, so it can only read the prompt and write an answer.
+Backends, as in the sample picker: one per login, e.g. "claude 1", "claude 2", "codex 1", named
+in local.env (a trailing number becomes "… 2" on the page). Codex runs locked in bubblewrap: it sees the system, its own Node install and the login
+files of one Codex home, nothing else; environment cleared; network kept; every Codex tool
+switched off. Claude runs with no tools, no MCP servers and no settings (so no hooks), in an
+empty folder, answering once into a JSON schema.
 
-Configuration lives in `local.env` next to the repo root (not committed):
-    HFL_CODEX_HOME=/path/to/a/codex/home     required; the agent is off without it
-    HFL_CODEX_MODEL=gpt-5.6-sol              optional
-    HFL_CODEX_TIMEOUT=300                    optional, seconds
+Configuration lives in `local.env` next to the repo root (not committed), all optional:
+    HFL_CODEX_HOMES=codex1=/home/me/.codex:codex9=/path/to/another/codex/home
+    HFL_CLAUDE_HOMES=claude1=:claude9=/path/to/another/claude/config    (empty = the default ~/.claude)
+    HFL_CODEX_MODEL=gpt-5.6-sol    HFL_CLAUDE_MODEL=sonnet    HFL_AGENT_TIMEOUT=300
 Every call is appended to data/agent-log.jsonl.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -102,18 +106,48 @@ def load_env() -> dict:
     return env
 
 
+def _homes(value: str, default: dict) -> dict:
+    if not value:
+        return default
+    out = {}
+    for part in value.split(":"):
+        if "=" in part:
+            key, path = part.split("=", 1)
+            out[key.strip()] = path.strip()
+    return out
+
+
 def settings() -> dict:
     env = load_env()
+    home = Path.home()
     return {
-        "home": env.get("HFL_CODEX_HOME", ""),
-        "model": env.get("HFL_CODEX_MODEL", ""),
-        "timeout": float(env.get("HFL_CODEX_TIMEOUT", "300") or 300),
+        "codex": _homes(env.get("HFL_CODEX_HOMES", ""), {"codex": str(home / ".codex")}),
+        "claude": _homes(env.get("HFL_CLAUDE_HOMES", ""), {"claude": ""}),
+        "codex_model": env.get("HFL_CODEX_MODEL", ""),
+        "claude_model": env.get("HFL_CLAUDE_MODEL", "sonnet"),
+        "timeout": float(env.get("HFL_AGENT_TIMEOUT", env.get("HFL_CODEX_TIMEOUT", "300")) or 300),
     }
 
 
+def label(key: str) -> str:
+    return re.sub(r"(\D)(\d+)$", r"\1 \2", key)
+
+
+def backends() -> list:
+    """[{key, label, ok}] in the order the page shows them."""
+    conf = settings()
+    out = []
+    for key, home in conf["claude"].items():
+        creds = Path(home or Path.home() / ".claude") / ".credentials.json"
+        out.append({"key": key, "label": label(key), "ok": bool(shutil.which("claude")) and creds.is_file()})
+    for key, home in conf["codex"].items():
+        ok = bool(home) and (Path(home) / "auth.json").is_file() and shutil.which("bwrap") is not None and bool(codex_binary())
+        out.append({"key": key, "label": label(key), "ok": ok})
+    return out
+
+
 def available() -> bool:
-    home = settings()["home"]
-    return bool(home) and (Path(home) / "auth.json").is_file() and shutil.which("bwrap") is not None and bool(codex_binary())
+    return any(b["ok"] for b in backends())
 
 
 def codex_binary() -> str:
@@ -184,8 +218,10 @@ def command(codex: str, home: str, model: str, schema_file: str) -> list:
     return cmd
 
 
-def prompt(grid_text: str, message: str, lyrics: str) -> str:
+def prompt(grid_text: str, message: str, lyrics: str, selection: str = "") -> str:
     parts = [GUIDE, "\n## 現在的格子\n", grid_text.strip() or "（空的）"]
+    if selection.strip():
+        parts += ["\n\n## 使用者選的格子（他說的「這段」「這幾格」就是這些；【】括起來的是選到的拍）\n", selection.strip()]
     if lyrics.strip():
         parts += ["\n\n## 使用者貼上的四拍稿\n", lyrics.strip()]
     parts += ["\n\n## 使用者說\n", message.strip() or "照貼上的四拍稿把詞填進對的格子。"]
@@ -198,55 +234,90 @@ def log(row: dict) -> None:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def run(grid_text: str, message: str, lyrics: str = "") -> dict:
-    """One agent turn. Returns {"ok": True, "result": {...}} or {"ok": False, "error": "..."}."""
-    conf = settings()
-    started = time.time()
-    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "model": conf["model"] or "default",
-           "message": message, "lyrics_chars": len(lyrics), "grid_chars": len(grid_text)}
-    if not available():
-        row.update(ok=False, error="agent 沒有設定（local.env 的 HFL_CODEX_HOME）或找不到 codex／bwrap")
-        log(row)
-        return {"ok": False, "error": row["error"]}
+def _claude(text: str, home: str, model: str, timeout: float):
+    """(answer JSON text, usage, error)."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDE_CONFIG_DIR", "CLAUDECODE", "CLAUDE_PID") and not k.startswith("CLAUDE_CODE_")}
+    if home:
+        env["CLAUDE_CONFIG_DIR"] = home
+    cmd = ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
+           "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+    if model:
+        cmd += ["--model", model]
+    with tempfile.TemporaryDirectory(prefix="hfl-claude-") as cwd:
+        result = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=timeout, cwd=cwd, env=env)
+    try:
+        out = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        return "", {}, (result.stderr or result.stdout or "Claude 沒有回答").strip()[-600:]
+    if out.get("is_error") or not out.get("structured_output"):
+        return "", out.get("usage") or {}, str(out.get("result") or result.stderr or "Claude 沒有回答")[-600:]
+    return json.dumps(out["structured_output"], ensure_ascii=False), {**(out.get("usage") or {}), "cost_usd": out.get("total_cost_usd")}, ""
+
+
+def _codex(text: str, home: str, model: str, timeout: float):
+    """(answer JSON text, usage, error)."""
     schema_path = Path("/dev/shm") / f"hfl-schema-{os.getpid()}-{time.time_ns()}.json"
     schema_path.write_text(json.dumps(SCHEMA), encoding="utf-8")
-    text = prompt(grid_text, message, lyrics)
     try:
-        result = subprocess.run(command(codex_binary(), conf["home"], conf["model"], str(schema_path)),
-                                input=text, text=True, capture_output=True, timeout=conf["timeout"])
-    except subprocess.TimeoutExpired:
-        row.update(ok=False, error="timeout", seconds=round(time.time() - started, 1))
-        log(row)
-        return {"ok": False, "error": f"Codex 超過 {int(conf['timeout'])} 秒沒有回應"}
+        result = subprocess.run(command(codex_binary(), home, model, str(schema_path)),
+                                input=text, text=True, capture_output=True, timeout=timeout)
     finally:
         schema_path.unlink(missing_ok=True)
-
     events = []
     for line in (result.stdout or "").splitlines():
         try:
             events.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-    answer = ""
-    usage = {}
+    answer, usage = "", {}
     for event in events:
         if event.get("type") == "item.completed" and (event.get("item") or {}).get("type") == "agent_message":
             answer = event["item"].get("text", "") or answer
         if event.get("type") == "turn.completed":
             usage = event.get("usage") or {}
-    row.update(seconds=round(time.time() - started, 1), usage=usage, exit=result.returncode)
     if result.returncode or not answer:
         detail = (result.stderr or "").strip()[-600:]
         for event in events:
             if event.get("type") in ("error", "turn.failed"):
                 detail = json.dumps(event, ensure_ascii=False)[:600]
-        row.update(ok=False, error=detail or "Codex 沒有回答")
+        return "", usage, detail or "Codex 沒有回答"
+    return answer, usage, ""
+
+
+def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", selection: str = "") -> dict:
+    """One agent turn. Returns {"ok": True, "result": {...}} or {"ok": False, "error": "..."}."""
+    conf = settings()
+    started = time.time()
+    is_claude = backend in conf["claude"]
+    model = conf["claude_model"] if is_claude else conf["codex_model"]
+    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "backend": backend, "model": model or "default",
+           "message": message, "lyrics_chars": len(lyrics), "grid_chars": len(grid_text), "selection": selection}
+    ready = {b["key"]: b["ok"] for b in backends()}
+    if not ready.get(backend):
+        row.update(ok=False, error=f"{label(backend)} 沒有設定好（找不到登入檔或指令）")
         log(row)
         return {"ok": False, "error": row["error"]}
+    text = prompt(grid_text, message, lyrics, selection)
+    name = "Claude" if is_claude else "Codex"
+    try:
+        if is_claude:
+            answer, usage, error = _claude(text, conf["claude"][backend], model, conf["timeout"])
+        else:
+            answer, usage, error = _codex(text, conf["codex"][backend], model, conf["timeout"])
+    except subprocess.TimeoutExpired:
+        row.update(ok=False, error="timeout", seconds=round(time.time() - started, 1))
+        log(row)
+        return {"ok": False, "error": f"{name} 超過 {int(conf['timeout'])} 秒沒有回應"}
+    row.update(seconds=round(time.time() - started, 1), usage=usage)
+    if error:
+        row.update(ok=False, error=error)
+        log(row)
+        return {"ok": False, "error": error}
     try:
         parsed = json.loads(answer.strip().removeprefix("```json").removesuffix("```").strip())
-    except json.JSONDecodeError as error:
-        row.update(ok=False, error=f"回答不是 JSON：{error}", answer=answer[:2000])
+    except json.JSONDecodeError as err:
+        row.update(ok=False, error=f"回答不是 JSON：{err}", answer=answer[:2000])
         log(row)
         return {"ok": False, "error": row["error"]}
     row.update(ok=True, reply=parsed.get("reply", ""), bars=len(parsed.get("bars") or []), answer=answer)

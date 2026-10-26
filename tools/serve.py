@@ -6,8 +6,10 @@
     PUT  /api/songs/<id>            {"song", "base"} → {"version"} | 409 {"song", "version"}
     GET  /api/beats/<id>            → the beat file
     PUT  /api/beats/<id>?name=<f>   raw audio → {"ok": true}
-    GET  /api/agent                 → {"available": bool}
-    POST /api/agent                 {"grid", "message", "lyrics"} → {"ok": ..., "result" | "error"}
+    GET  /api/agent                 → {"available", "backends": [{key, label, ok}], "room": {id, name, members}}
+    POST /api/agent                 {"backend", "grid", "message", "lyrics", "selection"} → {"ok": ..., "result" | "error"}
+    POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
+    GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
 """
 
@@ -20,6 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
+import room_bridge  # noqa: E402
 import songs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +62,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         parts, query = self.route()
         if parts == ["api", "agent"]:
-            self.send_json(200, {"available": agent.available()})
+            self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "room": room_bridge.room()})
+            return
+        if parts == ["api", "agent", "room"]:
+            q = parse_qs(query)
+            try:
+                got = room_bridge.replies((q.get("name") or [""])[0], int((q.get("since") or ["0"])[0]))
+            except Exception as error:  # the room server went away
+                self.send_json(502, {"error": str(error)})
+                return
+            self.send_json(200, {"replies": got})
             return
         if parts == ["api", "songs"]:
             self.send_json(200, {"songs": songs.listing()})
@@ -151,8 +163,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, songs.create(str(body.get("title") or ""), body["song"]))
             return
         if parts == ["api", "agent"]:
-            out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")))
+            out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")),
+                            str(body.get("backend") or "codex"), str(body.get("selection", "")))
             self.send_json(200, out)
+            return
+        if parts == ["api", "agent", "room"]:
+            try:
+                path = songs.song_path(str(body.get("song") or ""))
+            except ValueError:
+                self.send_json(400, {"error": "沒有開著的歌檔"})
+                return
+            text = (f"〔寫歌器〕{str(body.get('message', '')).strip()}\n\n"
+                    f"歌檔：{path}\n")
+            if str(body.get("selection", "")).strip():
+                text += f"使用者選的格子（【】是選到的拍）：\n{str(body['selection']).strip()}\n"
+            text += ("\n請直接改歌檔（格式見 ~/highflowlab/src/model.js 開頭的註解；用 normalizeSong 讀得懂的 JSON，"
+                     "改完整個檔案原子寫回）。寫歌器頁面會自動載入，使用者可以 Ctrl+Z。")
+            try:
+                seq = room_bridge.send(str(body.get("name") or ""), text)
+            except Exception as error:
+                self.send_json(502, {"error": f"送不到房間：{error}"})
+                return
+            self.send_json(200, {"seq": seq})
             return
         self.send_error(404)
 
