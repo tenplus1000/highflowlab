@@ -183,6 +183,7 @@ const editor = new Editor($('#editor'), {
     }
   },
   onStep: (i, dir) => stepWord(i, dir),
+  onSpace: () => (transport.playing ? stop() : play()),
   onClose: () => {
     const i = editor.i;
     closeEditor();

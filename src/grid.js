@@ -564,8 +564,9 @@ function nearestSlot(cell, x) {
 
 // Floating editor for one beat: type the syllables, pick how many slots the beat has.
 export class Editor {
-  constructor(el, { onChange, onMove, onClose, onInsert, onStep }) {
+  constructor(el, { onChange, onMove, onClose, onInsert, onStep, onSpace }) {
     this.el = el;
+    this.onSpace = onSpace;
     this.onStep = onStep;
     this.onInsert = onInsert;
     this.onChange = onChange;
@@ -623,6 +624,15 @@ export class Editor {
       if (e.altKey && (code === 'ArrowLeft' || code === 'ArrowRight')) {
         e.preventDefault();
         this.onStep(this.i, code === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
+      // Space over the whole (just opened) text or an empty box plays or stops, instead of
+      // typing over the beat; inside the text it still separates words
+      const v = this.input.value;
+      const all = this.input.selectionStart === 0 && this.input.selectionEnd === v.length;
+      if (code === 'Space' && !e.shiftKey && (all || !v.trim())) {
+        e.preventDefault();
+        this.onSpace();
         return;
       }
       const atEnd = this.input.selectionStart === this.input.value.length && this.input.selectionEnd === this.input.value.length;
