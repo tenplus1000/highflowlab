@@ -7,7 +7,7 @@ import {
 import { Transport } from './audio.js';
 import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
-import { Grid, Editor, rhymeColor, rhymeName } from './grid.js';
+import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
 
@@ -714,7 +714,7 @@ function syncRhymes() {
     b.type = 'button';
     b.className = `rhyme${list.length ? ' used' : ''}${fresh ? ' add' : ''}${grid.paint === n ? ' on' : ''}`;
     b.dataset.r = n;
-    b.style.setProperty('--rh', rhymeColor(n));
+    b.style.setProperty('--rh', rhymeColor(n, song));
     b.innerHTML = '<span class="rh-dot"></span><span class="rh-name"></span><span class="rh-count"></span>';
     b.querySelector('.rh-name').textContent = fresh ? `＋ ${rhymeName(n)}` : rhymeName(n);
     b.querySelector('.rh-count').textContent = list.length ? String(list.length) : '';
@@ -722,13 +722,75 @@ function syncRhymes() {
     b.title = list.length
       ? `${rhymeName(n)} 組 ${list.length} 處${most > 1 ? `（最長 ${most} 押）` : ''}：${list.slice(0, 12).map((m) => m.text).join('、')}${list.length > 12 ? '…' : ''}`
       : fresh ? `開一組新的（${rhymeName(n)}）` : `${rhymeName(n)} 組（沒有字）`;
-    b.addEventListener('click', () => {
+    b.querySelector('.rh-dot').title = '換顏色';
+    b.addEventListener('click', (e) => {
       if (rhymeDragged) { rhymeDragged = false; return; }
+      if (e.target.closest('.rh-dot')) { openColors(n, b); return; }
       setPaint(grid.paint === n ? null : n);
     });
     box.append(b);
   }
 }
+
+// Press a group's colour dot to pick its colour from the palette. A colour another group
+// already has shows that group's letter, so two groups do not end up looking the same.
+const colorPop = $('#color-pop');
+
+function openColors(n, chip) {
+  const count = Math.max(rhymeCount, n + 1);
+  const owner = new Map();
+  for (let g = 0; g < count; g++) if (g !== n) owner.set(rhymeColor(g, song), g);
+  const mine = rhymeColor(n, song);
+  colorPop.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'cp-head';
+  head.textContent = `${rhymeName(n)} 組的顏色`;
+  const grid_ = document.createElement('div');
+  grid_.className = 'cp-grid';
+  for (const c of RHYME_PALETTE_ROWS.flatMap((row) => [...row, ...Array(12 - row.length).fill(null)])) {
+    if (!c) { grid_.append(document.createElement('span')); continue; }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `cp-swatch${c === mine ? ' on' : ''}`;
+    b.style.setProperty('--c', c);
+    if (owner.has(c)) { b.textContent = rhymeName(owner.get(c)); b.classList.add('taken'); b.title = `${rhymeName(owner.get(c))} 組在用`; }
+    b.addEventListener('click', () => setRhymeColor(n, c));
+    grid_.append(b);
+  }
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'btn small ghost';
+  reset.textContent = '用預設顏色';
+  reset.disabled = !song.rhymeColors?.[n];
+  reset.addEventListener('click', () => setRhymeColor(n, null));
+  colorPop.append(head, grid_, reset);
+  colorPop.hidden = false;
+  const r = chip.getBoundingClientRect();
+  const w = colorPop.offsetWidth;
+  colorPop.style.left = `${Math.min(Math.max(8, r.left), window.innerWidth - w - 8) + window.scrollX}px`;
+  colorPop.style.top = `${r.bottom + window.scrollY + 8}px`;
+}
+
+function closeColors() {
+  colorPop.hidden = true;
+}
+
+function setRhymeColor(n, c) {
+  const colors = (song.rhymeColors || []).slice();
+  while (colors.length <= n) colors.push(null);
+  if ((colors[n] || null) === c) { closeColors(); return; }
+  remember();
+  colors[n] = c;
+  while (colors.length && !colors[colors.length - 1]) colors.pop();
+  song = { ...song, rhymeColors: colors };
+  closeColors();
+  changed();
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!colorPop.hidden && !e.target.closest('#color-pop, .rh-dot')) closeColors();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !colorPop.hidden) closeColors(); });
 
 // Drag a group onto another one's place to reorder: it takes that letter and colour, the
 // groups in between shift over by one. Dragging the new (empty) group in puts an empty group there.
@@ -772,6 +834,9 @@ $('#rhymes').addEventListener('pointerdown', (e) => {
     const to = Number(over.dataset.r);
     over.classList.remove('drop-here');
     remember();
+    // every group keeps the colour it shows now, wherever it ends up
+    const count = Math.max(rhymeCount, from + 1, to + 1);
+    song = { ...song, rhymeColors: Array.from({ length: count }, (_, g) => rhymeColor(g, song)) };
     const moved = moveRhymeGroup(song, from, to);
     song = moved.song;
     changed();

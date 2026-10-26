@@ -26,6 +26,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     cue: null,          // track beat (from bar 1, may be fractional) where playback starts; null = grid start
     rests: [],          // [from, to] grid bars without vocals
     markers: [],        // { beat, name } section labels at track beats
+    rhymeColors: [],    // colour the writer picked for each rhyme group ('#rrggbb'), or null for the default
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -180,7 +181,9 @@ export function moveRhymeGroup(song, from, to) {
   const beats = song.beats.map((beat) => (beat.slots.some((tok) => tok?.r?.length)
     ? { slots: beat.slots.map((tok) => (tok?.r?.length ? { ...tok, r: tok.r.map(map) } : tok)) }
     : beat));
-  return { song: { ...song, beats }, map };
+  const colors = [];
+  (song.rhymeColors || []).forEach((c, g) => { if (c) colors[map(g)] = c; });   // a group keeps its colour
+  return { song: { ...song, beats, rhymeColors: Array.from(colors, (c) => c || null) }, map };
 }
 
 export function setSlotCount(beat, n) {
@@ -672,6 +675,9 @@ export function normalizeSong(obj) {
       : [],
     rests: Array.isArray(obj.rests)
       ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
+      : [],
+    rhymeColors: Array.isArray(obj.rhymeColors)
+      ? obj.rhymeColors.slice(0, MAX_RHYMES).map((c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null))
       : [],
     beatsPerRow: ROW_CHOICES.includes(obj.beatsPerRow) ? obj.beatsPerRow : base.beatsPerRow,
     beats: Array.isArray(obj.beats) ? obj.beats.map(cleanBeat) : base.beats,

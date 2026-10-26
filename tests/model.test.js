@@ -299,4 +299,7 @@ test('moving a rhyme group renumbers every syllable, the ones in between shift o
   assert.equal(groups(moveRhymeGroup(up, 1, 3).song), groups(s));   // and back
   assert.equal(groups(moveRhymeGroup(s, 8, 1).song), '0 2+0 3 4');  // an empty group put at B
   assert.equal(groups(s), '0 1+0 2 3');                             // the old song is untouched
+  const coloured = { ...s, rhymeColors: [null, null, null, '#ff0000'] };
+  assert.deepEqual(moveRhymeGroup(coloured, 3, 1).song.rhymeColors, [null, '#ff0000']);   // the colour goes with it
+  assert.deepEqual(normalizeSong({ rhymeColors: ['#FF00AA', 'red', null] }).rhymeColors, ['#ff00aa', null, null]);
 });

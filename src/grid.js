@@ -6,10 +6,44 @@ import {
 
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
-// Rhyme group colours: eight picked by hand, then hues spread around the wheel.
-const RHYME_COLORS = ['#ff8f8f', '#ffbe6b', '#eee86f', '#8ff0a4', '#6fd3ff', '#9aa6ff', '#e19dff', '#ff9fd2'];
-export function rhymeColor(n) {
-  return RHYME_COLORS[n] || `hsl(${Math.round((n * 137.508 + 18) % 360)} 82% 72%)`;
+// Rhyme group colours. The first eight groups start with colours picked by hand; a later group
+// starts with the palette colour farthest from every earlier group's. The writer can pick any
+// palette colour for a group (song.rhymeColors).
+const FIRST_COLORS = ['#ff8f8f', '#ffbe6b', '#eee86f', '#8ff0a4', '#6fd3ff', '#9aa6ff', '#e19dff', '#ff9fd2'];
+const hex = (h, s, l) => {
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+};
+// The picker's rows: the starting eight, then 12 hues in three tones (light to deep), then greys
+const TONES = [0.84, 0.72, 0.62].map((l) => Array.from({ length: 12 }, (_, k) => hex(k * 30, 0.85, l)));
+export const RHYME_PALETTE_ROWS = [FIRST_COLORS, ...TONES, ['#e7f0f0', '#a9b8bb']];
+
+const rgb = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+function farthest(used) {
+  let best = TONES[0][0];
+  let bestD = -1;
+  for (const c of [...TONES[0], ...TONES[1]]) {   // the two lighter tones read best on the dark cells
+    const [r, g, b] = rgb(c);
+    const d = Math.min(...used.map((u) => { const [x, y, z] = rgb(u); return (r - x) ** 2 + (g - y) ** 2 + (b - z) ** 2; }));
+    if (d > bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
+
+const colorCache = new WeakMap();
+const NO_COLORS = [];
+export function rhymeColor(n, song) {
+  const picked = song?.rhymeColors || NO_COLORS;
+  let list = colorCache.get(picked);
+  if (!list) { list = []; colorCache.set(picked, list); }
+  for (let g = list.length; g <= n; g++) {
+    list[g] = picked[g] || FIRST_COLORS[g] || farthest(list);
+  }
+  return list[n];
 }
 // A, B, … Z, then AA, AB, …
 export function rhymeName(n) {
@@ -389,9 +423,9 @@ export class Grid {
         if (tok.r?.length) {
           s.classList.add('rh');
           s.classList.toggle('hot', tok.r.includes(this.paint));
-          s.style.setProperty('--rh', rhymeColor(tok.r[0]));
+          s.style.setProperty('--rh', rhymeColor(tok.r[0], this.song));
           // one coloured line per group, stacked from the bottom
-          s.style.setProperty('--lines', tok.r.map((g, n) => `inset 0 ${-3 * (n + 1)}px 0 ${rhymeColor(g)}`).join(', '));
+          s.style.setProperty('--lines', tok.r.map((g, n) => `inset 0 ${-3 * (n + 1)}px 0 ${rhymeColor(g, this.song)}`).join(', '));
           s.title = tok.r.map(rhymeName).join('、') + ' 組';
         }
         if (isLatin(tok.t) && tok.t.length > 3) s.classList.add('long');
