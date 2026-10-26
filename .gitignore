@@ -7,3 +7,4 @@ node_modules/
 local.env
 data/
 __pycache__/
+.venv/

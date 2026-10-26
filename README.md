@@ -55,6 +55,16 @@ HFL_CODEX_TIMEOUT=300                   # optional, seconds
 
 Each call is logged to `data/agent-log.jsonl`.
 
+## Rhyme baseline
+
+How far a dictionary gets on the rhymes you marked, with no model: pypinyin looks up each
+syllable's final, and every pair in the same group is checked.
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install pypinyin
+.venv/bin/python tools/rhyme_baseline.py <song.hfl.json>
+```
+
 ## Test
 
 ```sh
