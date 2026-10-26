@@ -73,8 +73,6 @@ const grid = new Grid($('#grid'), {
       if (picked.has(i)) picked.delete(i); else picked.add(i);
       anchor = i;
       closeEditor();
-    } else if (picked.size === 1 && picked.has(i) && !editor.isOpen) {
-      openEditor(i);                 // second click on the picked cell opens it
     } else {
       picked = new Set([i]);
       anchor = i;
@@ -85,6 +83,14 @@ const grid = new Grid($('#grid'), {
     syncPicked();
   },
   onCue: (i) => setCue(gridToTrack(i)),
+  // a quick double click or a right click opens the beat; clicking again later only picks it,
+  // so tapping along while the song plays never opens anything
+  onOpen: (i) => {
+    picked = new Set([i]);
+    anchor = i;
+    syncPicked();
+    openEditor(i);
+  },
   onMarker: (beat, action, el) => {
     if (action === 'edit') openMarker(beat, el.getBoundingClientRect());
     else setCue(beat);

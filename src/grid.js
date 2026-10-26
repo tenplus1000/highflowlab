@@ -57,8 +57,9 @@ export function rhymeName(n) {
 }
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing, onOpen }) {
     this.root = root;
+    this.onOpen = onOpen;
     this.onPaint = onPaint;
     this.onSing = onSing;
     this.sing = null;      // a singer (0, 1, …) or 'erase' while marking who sings; null otherwise
@@ -106,6 +107,14 @@ export class Grid {
       const cell = e.target.closest('.cell');
       if (cell) this.onSelect(Number(cell.dataset.beat), e);
     });
+    const open = (e) => {
+      const cell = e.target.closest('.cell');
+      if (!cell || this.paint !== null || this.sing !== null) return;
+      e.preventDefault();
+      this.onOpen(Number(cell.dataset.beat));
+    };
+    root.addEventListener('dblclick', open);
+    root.addEventListener('contextmenu', open);
   }
 
   // Press a cell and move: the cell lifts and follows the pointer; let go over another cell
