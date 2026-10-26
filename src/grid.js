@@ -615,8 +615,8 @@ export class Editor {
     }
 
     this.input.addEventListener('compositionstart', () => { this.composing = true; });
-    this.input.addEventListener('compositionend', () => { this.composing = false; this.apply(); });
-    this.input.addEventListener('input', (e) => { if (!e.isComposing && !this.composing) this.apply(); });
+    this.input.addEventListener('compositionend', () => { this.composing = false; if (!this.spaceOnly()) this.apply(); });
+    this.input.addEventListener('input', (e) => { if (!e.isComposing && !this.composing && !this.spaceOnly()) this.apply(); });
     this.input.addEventListener('keydown', (e) => {
       if (e.isComposing || this.composing || this.i === null) return;
       // e.code still names the key when an input method reports it as "Process" (keyCode 229)
@@ -630,8 +630,9 @@ export class Editor {
       // typing over the beat; inside the text it still separates words
       const v = this.input.value;
       const all = this.input.selectionStart === 0 && this.input.selectionEnd === v.length;
-      if (code === 'Space' && !e.shiftKey && (all || !v.trim())) {
+      if ((code === 'Space' || e.key === ' ' || e.key === '\u3000') && !e.shiftKey && (all || !v.trim())) {
         e.preventDefault();
+        this.spaceAt = performance.now();
         this.onSpace();
         return;
       }
@@ -669,6 +670,7 @@ export class Editor {
     this.n = beat.slots.length;
     this.where.textContent = `第 ${firstBar + Math.floor(i / BEATS_PER_BAR) + 1} 小節 · 第 ${(i % BEATS_PER_BAR) + 1} 拍`;
     this.input.value = beatToText(beat);
+    this.last = this.input.value;
     this.el.hidden = false;
     this.refreshChips(beat);
     this.place(anchor);
@@ -686,8 +688,20 @@ export class Editor {
     this.el.style.setProperty('--arrow', `${Math.min(Math.max(arrow, 20), w - 20)}px`);
   }
 
+  // The box holding nothing but a space it did not hold before: a space bar press that an input
+  // method typed in (it cannot be stopped at the key). Put the words back and play or stop.
+  spaceOnly() {
+    const v = this.input.value;
+    if (!v || /[^\s\u3000]/.test(v) || /^[\s\u3000]*$/.test(this.last) && v === this.last) return false;
+    this.input.value = this.last;
+    this.input.select();
+    if (performance.now() - (this.spaceAt || 0) > 400) this.onSpace();   // the key itself may already have
+    return true;
+  }
+
   apply() {
     if (this.i === null) return;
+    this.last = this.input.value;
     const beat = beatFromText(this.input.value, this.n);
     this.n = beat.slots.length;
     this.refreshChips(beat);
