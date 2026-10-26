@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, keepRhymes, rhymeMembers,
+  insertBeats, moveMarker, stepSyllable, keepRhymes, rhymeMembers, moveRhymeGroup,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -283,4 +283,20 @@ test('rhyme groups live on syllables, survive retyping and saving, and runs make
   const typed = keepRhymes(saved.beats[2], beatFromText('風啊'));
   assert.deepEqual(typed.slots.map((t) => t.r), [[0], undefined]);
   assert.equal(keepRhymes(saved.beats[2], beatFromText('神')).slots[0].r, undefined);
+});
+
+test('moving a rhyme group renumbers every syllable, the ones in between shift over', () => {
+  const s = newSong({ bars: 1 });
+  s.beats = ['過', '說', '高', '人'].map((t) => beatFromText(t));
+  s.beats[0].slots[0].r = [0];
+  s.beats[1].slots[0].r = [1, 0];
+  s.beats[2].slots[0].r = [2];
+  s.beats[3].slots[0].r = [3];
+  const groups = (x) => x.beats.map((b) => b.slots[0].r.join('+')).join(' ');
+  const { song: up, map } = moveRhymeGroup(s, 3, 1);          // the last group becomes the second
+  assert.equal(groups(up), '0 2+0 3 1');
+  assert.equal(map(3), 1);
+  assert.equal(groups(moveRhymeGroup(up, 1, 3).song), groups(s));   // and back
+  assert.equal(groups(moveRhymeGroup(s, 8, 1).song), '0 2+0 3 4');  // an empty group put at B
+  assert.equal(groups(s), '0 1+0 2 3');                             // the old song is untouched
 });

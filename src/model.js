@@ -168,6 +168,21 @@ export function rhymeMembers(song) {
   return groups;
 }
 
+// Move rhyme group `from` to place `to`; the groups in between shift over by one.
+// Returns the renumbering too, so other state (the group being marked) can follow.
+export function moveRhymeGroup(song, from, to) {
+  const map = (g) => {
+    if (g === from) return to;
+    if (from < to && g > from && g <= to) return g - 1;
+    if (to < from && g >= to && g < from) return g + 1;
+    return g;
+  };
+  const beats = song.beats.map((beat) => (beat.slots.some((tok) => tok?.r?.length)
+    ? { slots: beat.slots.map((tok) => (tok?.r?.length ? { ...tok, r: tok.r.map(map) } : tok)) }
+    : beat));
+  return { song: { ...song, beats }, map };
+}
+
 export function setSlotCount(beat, n) {
   const size = Math.max(n, minSlots(beat));
   const slots = beat.slots.slice(0, size);

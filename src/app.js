@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers,
+  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -686,7 +686,7 @@ function setPaint(value) {
   $('#rhyme-erase').classList.toggle('on', value === 'erase');
   $('#rhyme-done').hidden = value === null;
   $('#rhyme-tip').textContent = value === null
-    ? '選一組顏色開始標'
+    ? '選一組顏色開始標 · 拖顏色到別組的位置＝換順序'
     : value === 'erase'
       ? '拖過字＝拿掉它所有的組 · Esc 結束'
       : `拖過字＝加進 ${rhymeName(value)} 組（連著拖＝多押；在別組的字也可以再加）· 從已在這組的字開始拖＝拿出這組 · 1–9 換組、N 新的一組、0 橡皮擦 · Esc 結束`;
@@ -713,6 +713,7 @@ function syncRhymes() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `rhyme${list.length ? ' used' : ''}${fresh ? ' add' : ''}${grid.paint === n ? ' on' : ''}`;
+    b.dataset.r = n;
     b.style.setProperty('--rh', rhymeColor(n));
     b.innerHTML = '<span class="rh-dot"></span><span class="rh-name"></span><span class="rh-count"></span>';
     b.querySelector('.rh-name').textContent = fresh ? `＋ ${rhymeName(n)}` : rhymeName(n);
@@ -721,10 +722,68 @@ function syncRhymes() {
     b.title = list.length
       ? `${rhymeName(n)} 組 ${list.length} 處${most > 1 ? `（最長 ${most} 押）` : ''}：${list.slice(0, 12).map((m) => m.text).join('、')}${list.length > 12 ? '…' : ''}`
       : fresh ? `開一組新的（${rhymeName(n)}）` : `${rhymeName(n)} 組（沒有字）`;
-    b.addEventListener('click', () => setPaint(grid.paint === n ? null : n));
+    b.addEventListener('click', () => {
+      if (rhymeDragged) { rhymeDragged = false; return; }
+      setPaint(grid.paint === n ? null : n);
+    });
     box.append(b);
   }
 }
+
+// Drag a group onto another one's place to reorder: it takes that letter and colour, the
+// groups in between shift over by one. Dragging the new (empty) group in puts an empty group there.
+let rhymeDragged = false;
+$('#rhymes').addEventListener('dragstart', (e) => e.preventDefault());
+$('#rhymes').addEventListener('pointerdown', (e) => {
+  const chip = e.target.closest('.rhyme');
+  if (!chip || e.button !== 0) return;
+  const from = Number(chip.dataset.r);
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  let ghost = null;
+  let over = null;
+  const move = (ev) => {
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      ghost = chip.cloneNode(true);
+      ghost.classList.add('rhyme-ghost');
+      document.body.append(ghost);
+      chip.classList.add('dragging');
+    }
+    ghost.style.transform = `translate(${ev.clientX - 20}px, ${ev.clientY - 14}px)`;
+    const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#rhymes .rhyme');
+    const next = target && target !== chip && !target.classList.contains('add') ? target : null;
+    if (next !== over) {
+      over?.classList.remove('drop-here');
+      next?.classList.add('drop-here');
+      over = next;
+    }
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    chip.classList.remove('dragging');
+    if (!ghost) return;
+    ghost.remove();
+    rhymeDragged = true;
+    setTimeout(() => { rhymeDragged = false; }, 0);
+    if (!over) return;
+    const to = Number(over.dataset.r);
+    over.classList.remove('drop-here');
+    remember();
+    const moved = moveRhymeGroup(song, from, to);
+    song = moved.song;
+    changed();
+    const fresh = chip.classList.contains('add');
+    if (fresh) setPaint(to);                       // a new group put in place: start marking it
+    else if (Number.isInteger(grid.paint)) setPaint(moved.map(grid.paint));
+    toast(`${rhymeName(from)} 組移到 ${rhymeName(to)}，中間的往後挪一格（Ctrl+Z 可復原）`);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+});
 setPaint(null);
 
 // ---------- playback ----------
