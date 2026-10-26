@@ -7,8 +7,10 @@ import {
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint }) {
     this.root = root;
+    this.onPaint = onPaint;
+    this.paint = null;     // a rhyme group (0–7) or 'erase' while marking rhymes; null otherwise
     this.onMoveMarker = onMoveMarker;
     this.onTrace = onTrace;
     this.onDrop = onDrop;
@@ -32,6 +34,7 @@ export class Grid {
       if (e.target.closest('.row-head, .section-head')) return;
       const cell = e.target.closest('.cell');
       if (!cell) return;
+      if (this.paint !== null) { e.preventDefault(); this.startPaint(e); return; }
       const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
       const r = slot.getBoundingClientRect();
       this.onTap(r.left + r.width / 2, r.top + r.height / 2, 1);
@@ -40,6 +43,7 @@ export class Grid {
     });
     root.addEventListener('click', (e) => {
       if (this.justDragged) { this.justDragged = false; return; }
+      if (this.paint !== null && e.target.closest('.cell')) return;
       const tag = e.target.closest('.section-tag');
       if (tag) { this.onMarker(Number(tag.dataset.beat), e.target.closest('.tag-edit') ? 'edit' : 'cue', tag); return; }
       const x = e.target.closest('.rest-x');
@@ -99,6 +103,40 @@ export class Grid {
         const r = over.getBoundingClientRect();
         this.onDrop(from, Number(over.dataset.beat), r.left + r.width / 2, r.top + r.height / 2);
       }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  // Marking rhymes: press a syllable and sweep over the ones after it. Starting on a syllable
+  // already in the chosen group takes the sweep out of the group instead.
+  startPaint(e) {
+    const at = (x, y) => {
+      const cell = document.elementFromPoint(x, y)?.closest('.cell');
+      if (!cell || !this.root.contains(cell)) return null;
+      const slot = document.elementFromPoint(x, y).closest('.slot') || nearestSlot(cell, x);
+      return slot ? { i: Number(cell.dataset.beat), k: Number(slot.dataset.k) } : null;
+    };
+    const first = at(e.clientX, e.clientY);
+    if (!first) return;
+    const tok = this.song.beats[first.i]?.slots[first.k];
+    const value = this.paint === 'erase' || (tok && tok.r === this.paint) ? null : this.paint;
+    const done = new Set();
+    let started = false;
+    const mark = (p) => {
+      if (!p || done.has(`${p.i}:${p.k}`)) return;
+      done.add(`${p.i}:${p.k}`);
+      if (!this.song.beats[p.i]?.slots[p.k]) return;     // a rest has nothing to mark
+      if (this.onPaint(p.i, p.k, value, started ? 'more' : 'start')) { started = true; this.update(p.i); }
+    };
+    mark(first);
+    const move = (ev) => mark(at(ev.clientX, ev.clientY));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (started) this.onPaint(null, null, value, 'end');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -336,6 +374,7 @@ export class Grid {
       else {
         s.textContent = tok.t;
         if (tok.j) s.classList.add('join');
+        if (Number.isInteger(tok.r)) { s.classList.add('rh'); s.style.setProperty('--rh', `var(--rhyme-${tok.r})`); }
         if (isLatin(tok.t) && tok.t.length > 3) s.classList.add('long');
       }
       surface.append(s);

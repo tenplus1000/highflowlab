@@ -2,11 +2,13 @@
 //
 // A song is a list of beats (4/4, so four beats make a bar). Each beat is split
 // into slots; a slot holds one syllable token or null (a rest).
-// Token: { t: text, j: joinsNext } — joinsNext marks a word split across slots ("Ex-plain").
+// Token: { t: text, j: joinsNext, r?: rhyme group } — joinsNext marks a word split across slots
+// ("Ex-plain"); r (0–7) puts the syllable in one of the rhyme groups.
 
 export const BEATS_PER_BAR = 4;
 export const ROW_CHOICES = [4, 8, 16];
 export const SLOT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8];
+export const RHYME_GROUPS = 8;
 
 export function emptyBeat(n = 1) {
   return { slots: Array(n).fill(null) };
@@ -118,6 +120,48 @@ export function beatToText(beat) {
     prev = tok;
   }
   return s;
+}
+
+// ---------- rhymes ----------
+
+// Retyping a beat makes new tokens; the syllables that are still there keep their rhyme group.
+export function keepRhymes(old, beat) {
+  const marked = (old?.slots || []).filter((tok) => tok && Number.isInteger(tok.r));
+  if (!marked.length) return beat;
+  let from = 0;
+  const slots = beat.slots.map((tok) => {
+    if (!tok) return tok;
+    const olds = (old.slots || []).filter(Boolean);
+    for (let k = from; k < olds.length; k++) {
+      if (olds[k].t === tok.t) {
+        from = k + 1;
+        return Number.isInteger(olds[k].r) ? { ...tok, r: olds[k].r } : tok;
+      }
+    }
+    return tok;
+  });
+  return { slots };
+}
+
+// The rhyme groups in use: for each group, its members, a member being a run of syllables
+// in a row that are all in that group (a 5-syllable run is one five-syllable rhyme).
+// Rests inside a run do not break it. Member: { beat, slot, n, text }.
+export function rhymeMembers(song) {
+  const groups = Array.from({ length: RHYME_GROUPS }, () => []);
+  let open = null;
+  song.beats.forEach((beat, i) => {
+    beat.slots.forEach((tok, k) => {
+      if (!tok) return;
+      const r = Number.isInteger(tok.r) ? tok.r : null;
+      if (r !== null && open && open.r === r) { open.m.n++; open.m.text += tok.t; return; }
+      open = null;
+      if (r === null) return;
+      const m = { beat: i, slot: k, n: 1, text: tok.t };
+      groups[r].push(m);
+      open = { r, m };
+    });
+  });
+  return groups;
 }
 
 export function setSlotCount(beat, n) {
@@ -620,6 +664,11 @@ export function normalizeSong(obj) {
 
 function cleanBeat(b) {
   const slots = Array.isArray(b?.slots) ? b.slots : [];
-  const clean = slots.map((s) => (s && typeof s.t === 'string' && s.t ? { t: s.t, j: !!s.j } : null));
+  const clean = slots.map((s) => {
+    if (!s || typeof s.t !== 'string' || !s.t) return null;
+    const tok = { t: s.t, j: !!s.j };
+    if (Number.isInteger(s.r) && s.r >= 0 && s.r < RHYME_GROUPS) tok.r = s.r;
+    return tok;
+  });
   return { slots: clean.length ? clean : [null] };
 }

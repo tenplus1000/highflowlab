@@ -52,7 +52,7 @@ export class WaveView {
   setPlayhead(t) {
     this.playhead = t;
     // keep the playhead in view while playing
-    if (t !== null && (t < this.t0 || t > this.t0 + this.span * 0.92)) {
+    if (t !== null && this.buffer && (t < this.t0 || t > this.t0 + this.span * 0.92)) {
       this.t0 = this.clampStart(t - this.span * 0.1);
     }
     this.draw();

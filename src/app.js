@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount,
+  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, RHYME_GROUPS, keepRhymes, rhymeMembers,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -129,12 +129,24 @@ const grid = new Grid($('#grid'), {
     song = removeRest(song, from);
     changed();
   },
+  onPaint: (i, k, value, phase) => {
+    if (phase === 'end') { changed(false); return true; }
+    const tok = song.beats[i].slots[k];
+    if ((tok.r ?? null) === value) return false;
+    if (phase === 'start') remember();
+    const slots = song.beats[i].slots.slice();
+    const next = { t: tok.t, j: tok.j };
+    if (value !== null) next.r = value;
+    slots[k] = next;
+    song.beats[i] = { slots };
+    return true;
+  },
 });
 
 const editor = new Editor($('#editor'), {
   onChange: (i, beat) => {
     if (editedBeat !== i) { remember(); editedBeat = i; }
-    song.beats[i] = beat;
+    song.beats[i] = keepRhymes(song.beats[i], beat);
     grid.update(i);
     changed(false);
   },
@@ -368,6 +380,7 @@ function changed(structure = true, save = true) {
   if (structure) renderGrid();
   if (save) persist();
   $('#draft').textContent = toFourBeatDraft(song) || '（還沒有詞）';
+  syncRhymes();
   wave.setSong(song);
   wave.setCue(beatStart(song, trackToGrid(cueBeat())));
 }
@@ -655,6 +668,53 @@ drop.addEventListener('drop', (e) => {
   takeFile(e.dataTransfer.files[0]);
 });
 
+// ---------- rhymes ----------
+// Pick a group, then sweep over syllables to put them in it; the group's colour marks them.
+
+const LETTERS = 'ABCDEFGH';
+
+for (let n = 0; n < RHYME_GROUPS; n++) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'rhyme';
+  b.dataset.r = n;
+  b.style.setProperty('--rh', `var(--rhyme-${n})`);
+  b.innerHTML = `<span class="rh-dot"></span><span class="rh-name">${LETTERS[n]}</span><span class="rh-count"></span>`;
+  b.addEventListener('click', () => setPaint(grid.paint === n ? null : n));
+  $('#rhymes').append(b);
+}
+$('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? null : 'erase'));
+$('#rhyme-done').addEventListener('click', () => setPaint(null));
+
+function setPaint(value) {
+  grid.paint = value;
+  if (value !== null) closeEditor();
+  document.body.classList.toggle('painting', value !== null);
+  for (const b of document.querySelectorAll('#rhymes .rhyme')) b.classList.toggle('on', Number(b.dataset.r) === value);
+  $('#rhyme-erase').classList.toggle('on', value === 'erase');
+  $('#rhyme-done').hidden = value === null;
+  $('#rhyme-tip').textContent = value === null
+    ? '選一組顏色開始標'
+    : value === 'erase'
+      ? '拖過字＝取消標記 · 1–8 換組 · Esc 結束'
+      : `拖過字＝標進 ${LETTERS[value]} 組（連著拖＝多押）· 從已在這組的字開始拖＝取消 · 1–8 換組、0 橡皮擦 · Esc 結束`;
+}
+
+// How many members each group has (a run of syllables in a row is one member).
+function syncRhymes() {
+  const groups = rhymeMembers(song);
+  for (const b of document.querySelectorAll('#rhymes .rhyme')) {
+    const list = groups[Number(b.dataset.r)];
+    b.querySelector('.rh-count').textContent = list.length ? String(list.length) : '';
+    b.classList.toggle('used', list.length > 0);
+    const most = Math.max(0, ...list.map((m) => m.n));
+    b.title = list.length
+      ? `${LETTERS[b.dataset.r]} 組 ${list.length} 處${most > 1 ? `（最長 ${most} 押）` : ''}：${list.slice(0, 12).map((m) => m.text).join('、')}${list.length > 12 ? '…' : ''}`
+      : `${LETTERS[b.dataset.r]} 組（還沒用）`;
+  }
+}
+setPaint(null);
+
 // ---------- playback ----------
 
 let raf = 0;
@@ -669,6 +729,7 @@ function updatePlayLabel() {
 function play() {
   transport.play(song, Math.max(0, beatStart(song, trackToGrid(cueBeat()))));
   $('#play').classList.add('on');
+  showMini(true);
   lastRow = -1;
   cancelAnimationFrame(raf);
   loop();
@@ -680,7 +741,43 @@ function stop() {
   grid.setNow(null);
   wave.setPlayhead(null);
   $('#play').classList.remove('on');
+  showMini(false);
 }
+
+// While playing, a thin bar stays at the top: stop, where we are, and the section labels to jump to.
+const mini = $('#mini');
+let miniAt = '';
+
+function showMini(on) {
+  document.body.classList.toggle('playing', on);
+  miniAt = '';
+  if (!on) return;
+  const list = $('#mini-tags');
+  list.replaceChildren();
+  for (const m of song.markers || []) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mini-tag';
+    b.dataset.beat = m.beat;
+    b.textContent = m.name || '段落';
+    b.title = `從${beatName(m.beat)}播`;
+    b.addEventListener('click', () => setCue(m.beat));
+    list.append(b);
+  }
+}
+
+function syncMini(loc) {
+  if (!loc) return;
+  const b = gridToTrack(loc.beat);
+  const at = `${Math.floor(b / BEATS_PER_BAR) + 1}:${Math.floor(b % BEATS_PER_BAR) + 1}`;
+  if (at === miniAt) return;
+  miniAt = at;
+  $('#mini-pos').textContent = `第 ${Math.floor(b / BEATS_PER_BAR) + 1} 小節 · ${Math.floor(b % BEATS_PER_BAR) + 1}`;
+  let current = null;
+  for (const m of song.markers || []) if (m.beat <= b) current = m.beat;
+  for (const el of mini.querySelectorAll('.mini-tag')) el.classList.toggle('on', Number(el.dataset.beat) === current);
+}
+$('#mini-stop').addEventListener('click', () => stop());
 
 function loop() {
   const t = transport.position();
@@ -688,6 +785,7 @@ function loop() {
   if (transport.finished()) { stop(); return; }
   const loc = locate(song, t);
   const slot = grid.setNow(loc);
+  syncMini(loc);
   if (slot && !slot.classList.contains('rest')) {
     const r = slot.getBoundingClientRect();
     water.drop(r.left + r.width / 2, r.top + r.height / 2, 0.42);
@@ -710,6 +808,12 @@ function follow(beat) {
 $('#play').addEventListener('click', () => (transport.playing ? stop() : play()));
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
+  if (e.key === 'Escape' && grid.paint !== null && !typing) { setPaint(null); return; }
+  if (grid.paint !== null && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const digit = /^(Digit|Numpad)([1-8])$/.exec(e.code);
+    if (digit) { e.preventDefault(); setPaint(Number(digit[2]) - 1); return; }
+    if (e.code === 'Digit0' || e.code === 'Numpad0') { e.preventDefault(); setPaint('erase'); return; }
+  }
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && picked.size) { e.preventDefault(); clearPicked(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing) { e.preventDefault(); pickAll(); }
