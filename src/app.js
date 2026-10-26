@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs,
+  gridText, applyAgent, beatToText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -268,6 +268,23 @@ function stepWord(i, dir) {
   changed(false);
   if (reopen) openEditor(i);
 }
+
+// Slide syllables one slot along: the picked stretch, from the one picked cell to the end,
+// or the whole song when nothing is picked.
+function slide(dir) {
+  const list = [...picked].sort((a, b) => a - b);
+  const from = list.length ? list[0] : 0;
+  const to = list.length > 1 ? list[list.length - 1] : song.beats.length - 1;
+  const next = shiftSlots(song, from, to, dir);
+  if (!next) { toast(dir > 0 ? '最後一格有字（或會跑進無人聲的小節），沒辦法再往後' : '第一格有字（或會跑進無人聲的小節），沒辦法再往前'); return; }
+  remember();
+  song = next;
+  changed();
+  const where = list.length > 1 ? `選的 ${list.length} 格` : list.length ? `${beatName(gridToTrack(from))}以後` : '整首';
+  toast(`${where}的字往${dir > 0 ? '後' : '前'}一個字格（Ctrl+Z 可復原）`);
+}
+$('#slide-back').addEventListener('click', () => slide(-1));
+$('#slide-on').addEventListener('click', () => slide(1));
 
 function moveLabel(from, to) {
   if (to === from) { changed(); return false; }
@@ -1218,6 +1235,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
     redo();
+  }
+  if (!typing && e.altKey && e.shiftKey && !e.ctrlKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    e.preventDefault();
+    slide(e.code === 'ArrowLeft' ? -1 : 1);
+    return;
   }
   // Alt+←/→ on one picked cell: its first/last syllable steps into the beat next to it
   if (!typing && e.altKey && !e.ctrlKey && picked.size === 1 && !editor.isOpen && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {

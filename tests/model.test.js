@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -354,4 +354,19 @@ test('merging two files of the same track: gaps filled, same words once, differe
   assert.equal(m2.stats.same, 1);
   assert.equal(m2.song.beats[3].by, 1);
   assert.equal(m2.song.beats[3].over, undefined);
+});
+
+test('sliding syllables one slot keeps each beat\'s slots and carries words across beats', () => {
+  const s = newSong({ bars: 1 });
+  s.beats = [beatFromText('_夜_的Night', 5), beatFromText('_一', 2), beatFromText(''), beatFromText('')];
+  s.beats[0].slots[4].r = [2];
+  const show = (x) => x.beats.map((b) => b.slots.map((t) => (t ? t.t : '_')).join('')).join(' | ');
+  const later = shiftSlots(s, 0, 3, 1);
+  assert.equal(show(later), '__夜_的 | Night_ | 一 | _');
+  assert.deepEqual(later.beats[1].slots[0].r, [2]);                 // rhymes ride along
+  assert.equal(show(shiftSlots(later, 0, 3, -1)), show(s));
+  assert.equal(shiftSlots(s, 0, 1, 1), null);                       // the last slot of the range has a word
+  assert.equal(show(s), '_夜_的Night | _一 | _ | _');                 // untouched
+  const rest = { ...s, rests: [[1, 1]], beats: [...s.beats, ...newSong({ bars: 1 }).beats] };
+  assert.equal(shiftSlots(rest, 0, 7, 1) === null, false);          // nothing lands in bar 2
 });

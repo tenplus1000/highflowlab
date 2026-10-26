@@ -600,6 +600,25 @@ export function stepSyllable(song, i, dir) {
   return { ...song, beats };
 }
 
+// Slide every syllable in beats from..to (grid indices, inclusive) one slot later (dir 1) or
+// earlier (-1) along the slots, keeping how many slots each beat has: a word at the end of a
+// beat moves to the start of the next one. Returns null when a syllable would fall off the
+// range or into a part without vocals.
+export function shiftSlots(song, from, to, dir) {
+  const where = [];
+  for (let i = from; i <= to; i++) song.beats[i].slots.forEach((_, k) => where.push([i, k]));
+  const toks = where.map(([i, k]) => song.beats[i].slots[k]);
+  if (dir > 0 ? toks[toks.length - 1] : toks[0]) return null;
+  const moved = dir > 0 ? [null, ...toks.slice(0, -1)] : [...toks.slice(1), null];
+  const beats = song.beats.slice();
+  for (let i = from; i <= to; i++) beats[i] = { ...beats[i], slots: beats[i].slots.slice() };
+  for (const [n, [i, k]] of where.entries()) {
+    if (moved[n] && restAt(song, Math.floor(i / BEATS_PER_BAR))) return null;
+    beats[i].slots[k] = moved[n];
+  }
+  return { ...song, beats };
+}
+
 // Move a section label to another track beat.
 export function moveMarker(song, from, to) {
   const m = (song.markers || []).find((x) => x.beat === from);
