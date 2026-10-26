@@ -2,12 +2,12 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup,
+  gridText, applyAgent, beatToText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
-import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS } from './grid.js';
+import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS, singerColor } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
 
@@ -142,7 +142,15 @@ const grid = new Grid($('#grid'), {
     const next = { t: tok.t, j: tok.j };
     if (r.length) next.r = r;
     slots[k] = next;
-    song.beats[i] = { slots };
+    song.beats[i] = { ...song.beats[i], slots };
+    return true;
+  },
+  onSing: (i, value, phase) => {
+    if (phase === 'end') { changed(false); return true; }
+    if ((song.beats[i].by ?? null) === value) return false;
+    if (phase === 'start') remember();
+    song = setSinger(song, [i], value);
+    grid.song = song;
     return true;
   },
 });
@@ -150,7 +158,7 @@ const grid = new Grid($('#grid'), {
 const editor = new Editor($('#editor'), {
   onChange: (i, beat) => {
     if (editedBeat !== i) { remember(); editedBeat = i; }
-    song.beats[i] = keepRhymes(song.beats[i], beat);
+    song.beats[i] = { ...song.beats[i], slots: keepRhymes(song.beats[i], beat).slots };
     grid.update(i);
     changed(false);
   },
@@ -356,7 +364,58 @@ function setCue(trackBeat) {
 
 function openEditor(i) {
   grid.select(i);
+  syncVoices(i);
   editor.open(i, song.beats[i], grid.cellEl(i), song.startBar);
+}
+
+// Other voices in this beat (after a merge): make one the main line, or drop it.
+function syncVoices(i) {
+  const box = $('#editor .ed-voices');
+  const over = song.beats[i].over || [];
+  box.hidden = !over.length;
+  box.replaceChildren();
+  const who = (by) => (Number.isInteger(by) ? song.singers[by]?.name || '?' : '沒標');
+  over.forEach((v, k) => {
+    const row = document.createElement('div');
+    row.className = 'ed-voice';
+    const text = document.createElement('span');
+    text.className = 'ev-text';
+    text.innerHTML = '另一層（<span class="who"></span>）：<b></b>';
+    text.querySelector('.who').textContent = who(v.by);
+    text.querySelector('b').textContent = beatToText(v) || '（空）';
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'btn small';
+    up.textContent = '換成主層';
+    up.addEventListener('pointerdown', (e) => e.preventDefault());
+    up.addEventListener('click', () => {
+      remember();
+      const beat = song.beats[i];
+      const { over: _, ...main } = beat;
+      const rest = over.filter((_x, n) => n !== k);
+      const next = { ...v, over: [...rest, { slots: main.slots, ...(Number.isInteger(main.by) ? { by: main.by } : {}) }] };
+      song.beats[i] = next;
+      changed(false);
+      grid.update(i);
+      openEditor(i);
+    });
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'btn small ghost';
+    drop.textContent = '刪掉這層';
+    drop.addEventListener('pointerdown', (e) => e.preventDefault());
+    drop.addEventListener('click', () => {
+      remember();
+      const rest = over.filter((_x, n) => n !== k);
+      const { over: _, ...main } = song.beats[i];
+      song.beats[i] = rest.length ? { ...main, over: rest } : main;
+      changed(false);
+      grid.update(i);
+      openEditor(i);
+    });
+    row.append(text, up, drop);
+    box.append(row);
+  });
 }
 
 function closeEditor() {
@@ -385,6 +444,7 @@ function changed(structure = true, save = true) {
   if (save) persist();
   $('#draft').textContent = toFourBeatDraft(song) || '（還沒有詞）';
   syncRhymes();
+  syncSingers();
   wave.setSong(song);
   wave.setCue(beatStart(song, trackToGrid(cueBeat())));
 }
@@ -681,7 +741,7 @@ $('#rhyme-done').addEventListener('click', () => setPaint(null));
 
 function setPaint(value) {
   grid.paint = value;
-  if (value !== null) closeEditor();
+  if (value !== null) { closeEditor(); if (grid.sing !== null) setSing(null); }
   document.body.classList.toggle('painting', value !== null);
   $('#rhyme-erase').classList.toggle('on', value === 'erase');
   $('#rhyme-done').hidden = value === null;
@@ -851,6 +911,195 @@ $('#rhymes').addEventListener('pointerdown', (e) => {
 });
 setPaint(null);
 
+// ---------- singers ----------
+// Pick a singer, then sweep over beats to mark that they sing them. The dot opens their name,
+// colour and removal.
+
+$('#singer-erase').addEventListener('click', () => setSing(grid.sing === 'erase' ? null : 'erase'));
+$('#singer-done').addEventListener('click', () => setSing(null));
+
+function setSing(value) {
+  grid.sing = value;
+  if (value !== null) { closeEditor(); if (grid.paint !== null) setPaint(null); }
+  document.body.classList.toggle('singing', value !== null);
+  $('#singer-erase').classList.toggle('on', value === 'erase');
+  $('#singer-done').hidden = value === null;
+  $('#singer-tip').textContent = value === null
+    ? (song.singers.length ? '選一位開始標 · 點色塊改名字和顏色' : '先按「＋ 演唱者」加人')
+    : value === 'erase'
+      ? '拖過格子＝不標是誰唱 · Esc 結束'
+      : `拖過格子＝${song.singers[value]?.name || ''} 唱 · 從已經是他唱的格子開始拖＝取消 · Esc 結束`;
+  for (const el of grid.root.querySelectorAll('.cell.sung')) {
+    el.classList.toggle('hot-who', Number.isInteger(value) && song.beats[Number(el.dataset.beat)]?.by === value);
+  }
+  syncSingers();
+}
+
+function syncSingers() {
+  const box = $('#singers');
+  box.replaceChildren();
+  const counts = song.singers.map(() => 0);
+  for (const beat of song.beats) {
+    if (Number.isInteger(beat.by)) counts[beat.by]++;
+    for (const v of beat.over || []) if (Number.isInteger(v.by)) counts[v.by]++;
+  }
+  song.singers.forEach((x, n) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `rhyme singer used${grid.sing === n ? ' on' : ''}`;
+    b.style.setProperty('--rh', singerColor(n, song));
+    b.innerHTML = '<span class="rh-dot" title="改名字、顏色"></span><span class="rh-name"></span><span class="rh-count"></span>';
+    b.querySelector('.rh-name').textContent = x.name;
+    b.querySelector('.rh-count').textContent = counts[n] ? String(counts[n]) : '';
+    b.title = `${x.name}：${counts[n]} 拍`;
+    b.addEventListener('click', (e) => {
+      if (e.target.closest('.rh-dot')) { openSinger(n, b); return; }
+      setSing(grid.sing === n ? null : n);
+    });
+    box.append(b);
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'rhyme singer add';
+  add.style.setProperty('--rh', singerColor(song.singers.length, song));
+  add.innerHTML = '<span class="rh-dot"></span><span class="rh-name">＋ 演唱者</span>';
+  add.addEventListener('click', () => openSinger(song.singers.length, add));
+  box.append(add);
+}
+
+// Name, colour, removal of one singer (n === singers.length adds a new one).
+const singerPop = $('#singer-pop');
+
+function openSinger(n, chip) {
+  const fresh = n >= song.singers.length;
+  const current = song.singers[n] || { name: '' };
+  let color = current.color || null;
+  singerPop.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'cp-head';
+  head.textContent = fresh ? '新的演唱者' : '演唱者';
+  const input = document.createElement('input');
+  input.className = 'ed-text';
+  input.maxLength = 30;
+  input.placeholder = '名字';
+  input.value = current.name;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  const grid_ = document.createElement('div');
+  grid_.className = 'cp-grid';
+  const taken = new Map(song.singers.map((x, k) => [singerColor(k, song), k]).filter(([, k]) => k !== n));
+  const shown = () => color || singerColor(n, song);
+  const swatches = [];
+  for (const c of RHYME_PALETTE_ROWS.flatMap((row) => [...row, ...Array(12 - row.length).fill(null)])) {
+    if (!c) { grid_.append(document.createElement('span')); continue; }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cp-swatch';
+    b.style.setProperty('--c', c);
+    if (taken.has(c)) { b.classList.add('taken'); b.textContent = (song.singers[taken.get(c)].name || '?').slice(0, 1); }
+    b.addEventListener('click', () => { color = c; for (const x of swatches) x.classList.toggle('on', x === b); });
+    swatches.push(b);
+    grid_.append(b);
+  }
+  for (const x of swatches) x.classList.toggle('on', x.style.getPropertyValue('--c') === shown());
+  const actions = document.createElement('div');
+  actions.className = 'sg-actions';
+  if (!fresh) {
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn small ghost danger';
+    del.textContent = '刪掉這位';
+    del.addEventListener('click', () => removeSinger(n));
+    actions.append(del);
+  }
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'btn small ghost';
+  cancel.textContent = '取消';
+  cancel.addEventListener('click', closeSinger);
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'btn small primary';
+  ok.textContent = fresh ? '加入' : '完成';
+  const save = () => {
+    const name = input.value.trim();
+    if (!name) { input.focus(); toast('先打名字'); return; }
+    remember();
+    const singers = song.singers.map((x) => ({ ...x }));
+    singers[n] = { name: name.slice(0, 30), ...(color ? { color } : {}) };
+    song = { ...song, singers };
+    closeSinger();
+    changed();
+    if (fresh) setSing(n);
+  };
+  ok.addEventListener('click', save);
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') { e.preventDefault(); save(); }
+    if (e.key === 'Escape') { e.preventDefault(); closeSinger(); }
+  });
+  actions.append(cancel, ok);
+  singerPop.append(head, input, grid_, actions);
+  singerPop.hidden = false;
+  const r = chip.getBoundingClientRect();
+  const w = singerPop.offsetWidth;
+  singerPop.style.left = `${Math.min(Math.max(8, r.left), window.innerWidth - w - 8) + window.scrollX}px`;
+  singerPop.style.top = `${r.bottom + window.scrollY + 8}px`;
+  input.focus({ preventScroll: true });
+}
+
+function closeSinger() {
+  singerPop.hidden = true;
+}
+
+// Remove a singer: their beats are no longer marked; the singers after them move up one.
+function removeSinger(n) {
+  remember();
+  const fix = (x) => {
+    if (!Number.isInteger(x.by)) return x;
+    if (x.by === n) { const { by: _, ...rest } = x; return rest; }
+    return x.by > n ? { ...x, by: x.by - 1 } : x;
+  };
+  const beats = song.beats.map((b) => {
+    const out = fix(b);
+    return b.over ? { ...out, over: b.over.map(fix) } : out;
+  });
+  song = { ...song, beats, singers: song.singers.filter((_x, k) => k !== n) };
+  closeSinger();
+  if (grid.sing !== null) setSing(null);
+  changed();
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!singerPop.hidden && !e.target.closest('#singer-pop, #singers .rh-dot, #singers .add')) closeSinger();
+});
+setSing(null);
+
+// ---------- merging another file of the same song ----------
+
+$('#merge').addEventListener('click', () => $('#merge-file').click());
+$('#merge-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  let other;
+  try {
+    other = normalizeSong(JSON.parse(await f.text()));
+  } catch {
+    toast('這個檔案不是 highflowlab 的歌');
+    return;
+  }
+  const merged = mergeSongs(song, other);
+  if (!merged) { toast(`速度不同（這首 ${fmt(song.bpm)}、那個檔 ${fmt(other.bpm)} BPM），拍子對不上，沒有合併`); return; }
+  remember();
+  song = merged.song;
+  closeEditor();
+  syncControls();
+  changed();
+  const { taken, same, layered, outside } = merged.stats;
+  toast(`合併 ${f.name}：補進 ${taken} 拍、一樣的 ${same} 拍、兩邊不同疊成兩層 ${layered} 拍${outside ? `、${outside} 拍在格子前面放不進來` : ''}（Ctrl+Z 可復原）`);
+});
+
 // ---------- playback ----------
 
 let raf = 0;
@@ -945,6 +1194,7 @@ $('#play').addEventListener('click', () => (transport.playing ? stop() : play())
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
   if (e.key === 'Escape' && grid.paint !== null && !typing) { setPaint(null); return; }
+  if (e.key === 'Escape' && grid.sing !== null && !typing) { setSing(null); return; }
   if (grid.paint !== null && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit) { e.preventDefault(); setPaint(Math.min(Number(digit[2]) - 1, rhymeCount)); return; }

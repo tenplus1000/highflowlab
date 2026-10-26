@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, keepRhymes, rhymeMembers, moveRhymeGroup,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -302,4 +302,56 @@ test('moving a rhyme group renumbers every syllable, the ones in between shift o
   const coloured = { ...s, rhymeColors: [null, null, null, '#ff0000'] };
   assert.deepEqual(moveRhymeGroup(coloured, 3, 1).song.rhymeColors, [null, '#ff0000']);   // the colour goes with it
   assert.deepEqual(normalizeSong({ rhymeColors: ['#FF00AA', 'red', null] }).rhymeColors, ['#ff00aa', null, null]);
+});
+
+test('singers stay on their beats through edits and saving', () => {
+  let s = newSong({ bars: 1 });
+  s.beats = ['小雨', '又落下', '停了', ''].map((t) => beatFromText(t));
+  s.singers = [{ name: 'Alex' }, { name: 'Sam' }];
+  s = setSinger(s, [0, 1], 1);
+  assert.equal(s.beats[1].by, 1);
+  assert.equal(stepSyllable(s, 1, -1).beats[1].by, 1);           // moving a syllable keeps the voice
+  assert.equal(setSlotCount(s.beats[1], 5).by, 1);
+  const saved = normalizeSong(JSON.parse(JSON.stringify(s)));
+  assert.equal(saved.beats[0].by, 1);
+  assert.equal(normalizeSong({ ...s, singers: [] }).beats[0].by, undefined);   // no such singer
+  assert.equal(setSinger(s, [0], null).beats[0].by, undefined);
+});
+
+test('merging two files of the same track: gaps filled, same words once, different words in two voices', () => {
+  const a = newSong({ bpm: 140, bars: 2 });
+  a.singers = [{ name: 'Alex' }];
+  a.beats[0] = { ...beatFromText('過不'), by: 0 };
+  a.beats[1] = { ...beatFromText('過啊'), by: 0 };
+  a.beats[0].slots[0].r = [0];
+  a.rests = [[1, 1]];
+  const b = newSong({ bpm: 140, bars: 2 });
+  b.singers = [{ name: 'Sam' }, { name: 'Alex' }];
+  b.beats[1] = { ...beatFromText('過啊'), by: 1 };           // the same as a: counted once
+  b.beats[2] = { ...beatFromText('耶'), by: 0 };             // a is empty here: taken
+  b.beats[0] = { ...beatFromText('喔'), by: 0 };             // both sing: a second voice
+  b.beats[0].slots[0].r = [0];
+  b.beats[4] = beatFromText('啦');                           // in a's part without vocals
+  b.markers = [{ beat: 4, name: 'Hook' }];
+  const { song, stats } = mergeSongs(a, b);
+  assert.deepEqual(stats, { taken: 2, same: 1, layered: 1, outside: 0 });
+  assert.deepEqual(song.singers.map((x) => x.name), ['Alex', 'Sam']);
+  assert.equal(song.beats[2].by, 1);
+  assert.equal(song.beats[0].over[0].slots[0].t, '喔');
+  assert.equal(song.beats[0].over[0].by, 1);
+  assert.deepEqual(song.beats[0].over[0].slots[0].r, [1]);   // its rhyme group comes after a's
+  assert.deepEqual(song.rests, []);
+  assert.equal(song.markers.length, 1);
+  const saved = normalizeSong(JSON.parse(JSON.stringify(song)));
+  assert.equal(saved.beats[0].over[0].slots[0].t, '喔');
+  assert.equal(mergeSongs(a, { ...b, bpm: 90 }), null);
+  // the same words with a singer on one side only: one beat, singer taken
+  const c = { ...b, beats: b.beats.map(() => emptyBeat()) };
+  c.beats[3] = { ...beatFromText('耶'), by: 0 };
+  const a2 = { ...a, beats: a.beats.slice() };
+  a2.beats[3] = beatFromText('耶');
+  const m2 = mergeSongs(a2, c);
+  assert.equal(m2.stats.same, 1);
+  assert.equal(m2.song.beats[3].by, 1);
+  assert.equal(m2.song.beats[3].over, undefined);
 });

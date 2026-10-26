@@ -5,6 +5,8 @@
 // Token: { t: text, j: joinsNext, r?: rhyme groups } — joinsNext marks a word split across slots
 // ("Ex-plain"); r lists the rhyme groups (0, 1, …) the syllable is in: a syllable can rhyme
 // one way with some lines and another way with others.
+// Beat: { slots, by?: singer, over?: [{ slots, by? }] } — by is who sings it (an index into
+// song.singers); over holds other voices singing in the same beat (after two songs are merged).
 
 export const BEATS_PER_BAR = 4;
 export const ROW_CHOICES = [4, 8, 16];
@@ -27,6 +29,7 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     rests: [],          // [from, to] grid bars without vocals
     markers: [],        // { beat, name } section labels at track beats
     rhymeColors: [],    // colour the writer picked for each rhyme group ('#rrggbb'), or null for the default
+    singers: [],        // { name, color? } who sings; a beat's `by` points here
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
   };
@@ -178,9 +181,12 @@ export function moveRhymeGroup(song, from, to) {
     if (to < from && g >= to && g < from) return g + 1;
     return g;
   };
-  const beats = song.beats.map((beat) => (beat.slots.some((tok) => tok?.r?.length)
-    ? { slots: beat.slots.map((tok) => (tok?.r?.length ? { ...tok, r: tok.r.map(map) } : tok)) }
-    : beat));
+  const move = (slots) => slots.map((tok) => (tok?.r?.length ? { ...tok, r: tok.r.map(map) } : tok));
+  const beats = song.beats.map((beat) => ({
+    ...beat,
+    slots: move(beat.slots),
+    ...(beat.over ? { over: beat.over.map((x) => ({ ...x, slots: move(x.slots) })) } : {}),
+  }));
   const colors = [];
   (song.rhymeColors || []).forEach((c, g) => { if (c) colors[map(g)] = c; });   // a group keeps its colour
   return { song: { ...song, beats, rhymeColors: Array.from(colors, (c) => c || null) }, map };
@@ -190,7 +196,7 @@ export function setSlotCount(beat, n) {
   const size = Math.max(n, minSlots(beat));
   const slots = beat.slots.slice(0, size);
   while (slots.length < size) slots.push(null);
-  return { slots };
+  return { ...beat, slots };
 }
 
 // ---------- time ----------
@@ -589,8 +595,8 @@ export function stepSyllable(song, i, dir) {
   const to = song.beats[j].slots.filter((x, n, all) => all.some(Boolean));   // an empty beat takes just the syllable
   if (dir < 0) to.push(tok); else to.unshift(tok);
   const beats = song.beats.slice();
-  beats[i] = { slots: from.some(Boolean) ? from : [null] };
-  beats[j] = { slots: to };
+  beats[i] = { ...song.beats[i], slots: from.some(Boolean) ? from : [null] };
+  beats[j] = { ...song.beats[j], slots: to };
   return { ...song, beats };
 }
 
@@ -655,6 +661,88 @@ export function applyAgent(song, result) {
   return { song: out, bars: changed };
 }
 
+// ---------- singers and merging ----------
+
+// Put beats (grid indices) in singer `by`'s voice, or nobody's (null). Other voices stay.
+export function setSinger(song, list, by) {
+  const beats = song.beats.slice();
+  for (const i of list) {
+    const { by: _, ...rest } = beats[i];
+    beats[i] = by === null ? rest : { ...rest, by };
+  }
+  return { ...song, beats };
+}
+
+const sameSlots = (a, b) => JSON.stringify(a.slots.map((t) => t && t.t)) === JSON.stringify(b.slots.map((t) => t && t.t));
+
+// Merge another writer's file of the same track into this song. Beats line up by track position;
+// a beat only one of them has words in is taken as it is, the same words count once (unless two
+// different singers sing them), and where both have different words the other one becomes a
+// second voice in that beat (`over`).
+// Singers are matched by name; the other file's rhyme groups come after this one's.
+// Returns null when the tempo differs (the beats would not line up).
+export function mergeSongs(song, other) {
+  if (Math.abs(song.bpm - other.bpm) > 0.01) return null;
+  const singers = song.singers.map((x) => ({ ...x }));
+  const whoMap = other.singers.map((x) => {
+    const k = singers.findIndex((y) => y.name === x.name);
+    if (k >= 0) return k;
+    singers.push({ ...x });
+    return singers.length - 1;
+  });
+  let groups = 0;
+  for (const beat of song.beats) for (const tok of beat.slots) for (const g of tok?.r || []) groups = Math.max(groups, g + 1);
+  groups = Math.max(groups, (song.rhymeColors || []).length);
+  const moveTok = (tok) => (tok?.r?.length ? { ...tok, r: tok.r.map((g) => g + groups) } : tok);
+  const voice = (x) => ({ slots: x.slots.map(moveTok), ...(Number.isInteger(x.by) ? { by: whoMap[x.by] } : {}) });
+
+  const lead = song.startBar * BEATS_PER_BAR;
+  const otherLead = other.startBar * BEATS_PER_BAR;
+  const lastOther = lastFilledBeat(other) + otherLead;   // track beat
+  let out = { ...song, singers };
+  if (lastOther - lead + 1 > out.beats.length) out = withBars(out, Math.ceil((lastOther - lead + 1) / BEATS_PER_BAR));
+  const beats = out.beats.slice();
+  const stats = { taken: 0, same: 0, layered: 0, outside: 0 };
+  other.beats.forEach((b, k) => {
+    if (!b.slots.some(Boolean)) return;
+    const i = k + otherLead - lead;
+    if (i < 0) { stats.outside++; return; }
+    const mine = beats[i];
+    const theirs = voice(b);
+    const extra = (b.over || []).map(voice);
+    if (!mine.slots.some(Boolean)) {
+      beats[i] = { ...theirs, ...(extra.length ? { over: extra } : {}) };
+      stats.taken++;
+    } else if (sameSlots(mine, theirs) && (mine.by ?? theirs.by ?? null) === (theirs.by ?? mine.by ?? null)) {
+      // the same words, and no two different singers: one beat (taking the singer one side named)
+      if (!Number.isInteger(mine.by) && Number.isInteger(theirs.by)) beats[i] = { ...mine, by: theirs.by };
+      stats.same++;
+    } else {
+      beats[i] = { ...mine, over: [...(mine.over || []), theirs, ...extra] };
+      stats.layered++;
+    }
+  });
+  out.beats = beats;
+  // bars the other file sings in are no longer without vocals
+  out.rests = (out.rests || []).flatMap(([a, b]) => {
+    const parts = [];
+    let from = a;
+    for (let bar = a; bar <= b; bar++) {
+      if (barHasWords(out, bar)) { if (bar > from) parts.push([from, bar - 1]); from = bar + 1; }
+    }
+    if (from <= b) parts.push([from, b]);
+    return parts;
+  });
+  const colors = (song.rhymeColors || []).slice();
+  while (colors.length < groups) colors.push(null);
+  out.rhymeColors = [...colors, ...(other.rhymeColors || [])];
+  while (out.rhymeColors.length && !out.rhymeColors[out.rhymeColors.length - 1]) out.rhymeColors.pop();
+  const markers = song.markers.slice();
+  for (const m of other.markers || []) if (!markers.some((x) => Math.abs(x.beat - m.beat) < 1e-6)) markers.push({ ...m });
+  out.markers = markers.sort((x, y) => x.beat - y.beat);
+  return { song: out, stats };
+}
+
 // ---------- load / validate ----------
 
 export function normalizeSong(obj) {
@@ -676,6 +764,12 @@ export function normalizeSong(obj) {
     rests: Array.isArray(obj.rests)
       ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
       : [],
+    singers: Array.isArray(obj.singers)
+      ? obj.singers.slice(0, 50).map((x, n) => ({
+        name: typeof x?.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 30) : `演唱者 ${n + 1}`,
+        ...(typeof x?.color === 'string' && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}),
+      }))
+      : [],
     rhymeColors: Array.isArray(obj.rhymeColors)
       ? obj.rhymeColors.slice(0, MAX_RHYMES).map((c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null))
       : [],
@@ -684,10 +778,25 @@ export function normalizeSong(obj) {
   };
   if (!song.beats.length) song.beats = base.beats;
   while (song.beats.length % BEATS_PER_BAR) song.beats.push(emptyBeat());
+  const who = (by) => Number.isInteger(by) && by >= 0 && by < song.singers.length;
+  song.beats = song.beats.map((beat) => {
+    const out = { slots: beat.slots };
+    if (who(beat.by)) out.by = beat.by;
+    const over = (beat.over || []).filter((x) => x.slots.some(Boolean)).map((x) => (who(x.by) ? x : { slots: x.slots }));
+    if (over.length) out.over = over;
+    return out;
+  });
   return foldOffset(song);
 }
 
 function cleanBeat(b) {
+  const out = cleanSlots(b);
+  if (Number.isInteger(b?.by)) out.by = b.by;
+  if (Array.isArray(b?.over)) out.over = b.over.map((x) => ({ ...cleanSlots(x), ...(Number.isInteger(x?.by) ? { by: x.by } : {}) }));
+  return out;
+}
+
+function cleanSlots(b) {
   const slots = Array.isArray(b?.slots) ? b.slots : [];
   const clean = slots.map((s) => {
     if (!s || typeof s.t !== 'string' || !s.t) return null;

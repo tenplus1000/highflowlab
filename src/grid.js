@@ -34,6 +34,12 @@ function farthest(used) {
   return best;
 }
 
+// Singer colours: picked by the writer, or these in turn.
+const SINGER_COLORS = ['#62e3cc', '#ffb86b', '#b9a4ff', '#ff8fb1', '#8fd3ff', '#e6e36f', '#9ff08f', '#ff9e7a'];
+export function singerColor(n, song) {
+  return song?.singers?.[n]?.color || SINGER_COLORS[n % SINGER_COLORS.length];
+}
+
 const colorCache = new WeakMap();
 const NO_COLORS = [];
 export function rhymeColor(n, song) {
@@ -51,9 +57,11 @@ export function rhymeName(n) {
 }
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing }) {
     this.root = root;
     this.onPaint = onPaint;
+    this.onSing = onSing;
+    this.sing = null;      // a singer (0, 1, …) or 'erase' while marking who sings; null otherwise
     this.paint = null;     // a rhyme group (0, 1, …) or 'erase' while marking rhymes; null otherwise
     this.onMoveMarker = onMoveMarker;
     this.onTrace = onTrace;
@@ -79,6 +87,7 @@ export class Grid {
       const cell = e.target.closest('.cell');
       if (!cell) return;
       if (this.paint !== null) { e.preventDefault(); this.startPaint(e); return; }
+      if (this.sing !== null) { e.preventDefault(); this.startSing(e, cell); return; }
       const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
       const r = slot.getBoundingClientRect();
       this.onTap(r.left + r.width / 2, r.top + r.height / 2, 1);
@@ -87,7 +96,7 @@ export class Grid {
     });
     root.addEventListener('click', (e) => {
       if (this.justDragged) { this.justDragged = false; return; }
-      if (this.paint !== null && e.target.closest('.cell')) return;
+      if ((this.paint !== null || this.sing !== null) && e.target.closest('.cell')) return;
       const tag = e.target.closest('.section-tag');
       if (tag) { this.onMarker(Number(tag.dataset.beat), e.target.closest('.tag-edit') ? 'edit' : 'cue', tag); return; }
       const x = e.target.closest('.rest-x');
@@ -183,6 +192,34 @@ export class Grid {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       if (started) this.onPaint(null, null, value, 'end');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  // Marking who sings: press a beat and sweep over the next ones. Starting on a beat that singer
+  // already has takes the sweep out of their voice.
+  startSing(e, cell) {
+    const first = Number(cell.dataset.beat);
+    const value = this.sing === 'erase' || this.song.beats[first]?.by === this.sing ? null : this.sing;
+    const done = new Set();
+    let started = false;
+    const mark = (i) => {
+      if (i === null || done.has(i)) return;
+      done.add(i);
+      if (this.onSing(i, value, started ? 'more' : 'start')) { started = true; this.update(i); }
+    };
+    mark(first);
+    const move = (ev) => {
+      const c = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell');
+      if (c && this.root.contains(c)) mark(Number(c.dataset.beat));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (started) this.onSing(null, value, 'end');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -433,6 +470,31 @@ export class Grid {
       surface.append(s);
     });
     el.replaceChildren(surface);
+    // who sings it: a strip in their colour
+    el.classList.toggle('sung', Number.isInteger(beat.by));
+    if (Number.isInteger(beat.by)) {
+      el.style.setProperty('--who', singerColor(beat.by, this.song));
+      el.classList.toggle('hot-who', beat.by === this.sing);
+    }
+    // other voices in the same beat, one line each under the main one
+    el.classList.toggle('layered', !!beat.over?.length);
+    if (beat.over?.length) {
+      const voices = document.createElement('span');
+      voices.className = 'voices';
+      for (const v of beat.over) {
+        const line = document.createElement('span');
+        line.className = 'voice';
+        line.style.setProperty('--who', Number.isInteger(v.by) ? singerColor(v.by, this.song) : 'var(--muted)');
+        for (const tok of v.slots) {
+          const x = document.createElement('span');
+          x.className = `vslot${tok ? '' : ' rest'}`;
+          x.textContent = tok ? tok.t : '';
+          line.append(x);
+        }
+        voices.append(line);
+      }
+      el.append(voices);
+    }
     el.setAttribute('aria-label', `第 ${(this.song.startBar || 0) + Math.floor(Number(el.dataset.beat) / BEATS_PER_BAR) + 1} 小節第 ${(Number(el.dataset.beat) % BEATS_PER_BAR) + 1} 拍 ${beatToText(beat) || '空'}`);
   }
 

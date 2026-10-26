@@ -943,3 +943,57 @@ body.playing .mini { transform: none; }
 .cp-swatch:hover { transform: scale(1.15); }
 .cp-swatch.taken { opacity: 0.55; }
 .cp-swatch.on { box-shadow: 0 0 0 2px var(--panel-hi), 0 0 0 4px var(--text); opacity: 1; }
+
+/* ---------- singers and second voices ---------- */
+
+.cell.sung .surface::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--who);
+  box-shadow: 0 0 10px -2px var(--who);
+  pointer-events: none;
+}
+body.singing .cell:not(.hot-who) .surface::after { opacity: 0.35; }
+body.singing .grid .cell { cursor: crosshair; }
+.cell.layered .surface { height: calc(var(--cell-h) * 0.6); }
+.voices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.voice {
+  display: flex;
+  height: calc(var(--cell-h) * 0.4 - 6px);
+  min-height: 18px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--who), transparent 82%);
+  box-shadow: inset 2px 0 0 var(--who);
+  overflow: hidden;
+}
+.vslot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--who), white 35%);
+  white-space: nowrap;
+}
+.vslot.rest::after { content: ""; width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); }
+.singer-bar { margin-top: -4px; }
+.singer .rh-dot { border-radius: 4px; }
+.sg-pop { width: min(330px, calc(100vw - 16px)); }
+.sg-pop .ed-text { width: 100%; }
+.sg-actions { display: flex; gap: 8px; width: 100%; justify-content: flex-end; }
+.sg-actions .danger { margin-right: auto; color: #ff9b9b; }
+.ed-voices { flex-direction: column; align-items: stretch; gap: 6px; }
+.ed-voice { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ed-voice .ev-text { flex: 1; color: var(--muted); }
+.ed-voice .ev-text b { color: var(--text); font-weight: 500; }
+.ed-row[hidden] { display: none; }

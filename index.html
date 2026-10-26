@@ -28,7 +28,9 @@
   <input id="title" class="title-input" placeholder="歌名" autocomplete="off" spellcheck="false">
   <div class="top-actions">
     <button type="button" class="btn ghost" id="import" title="從檔案載入到這首（可 Ctrl+Z）">載入檔案</button>
+    <button type="button" class="btn ghost" id="merge" title="把別人（或另一版）的同一首歌檔合併進來；兩邊都有詞的拍會變兩層">合併檔案</button>
     <button type="button" class="btn ghost" id="export" title="下載一份副本">下載副本</button>
+    <input type="file" id="merge-file" accept=".json,application/json" hidden>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
   </div>
 </header>
@@ -115,6 +117,13 @@
   <span id="rhyme-tip" class="rhyme-tip"></span>
   <button type="button" class="btn small" id="rhyme-done" hidden>結束標韻</button>
 </div>
+<div class="rhyme-bar singer-bar">
+  <span class="label">演唱者</span>
+  <div id="singers" class="rhymes"></div>
+  <button type="button" class="btn small ghost" id="singer-erase" title="拖過格子＝不標是誰唱">清除</button>
+  <span id="singer-tip" class="rhyme-tip"></span>
+  <button type="button" class="btn small" id="singer-done" hidden>結束標演唱者</button>
+</div>
 
 <main id="grid" class="grid" aria-label="格子"></main>
 
@@ -154,6 +163,7 @@
 
 <div id="song-menu" class="song-menu" hidden></div>
 <div id="color-pop" class="color-pop" hidden></div>
+<div id="singer-pop" class="color-pop sg-pop" hidden></div>
 
 <div id="editor" class="editor" hidden>
   <div class="ed-where"></div>
@@ -167,6 +177,7 @@
     <button type="button" class="btn small" data-dir="-1" title="這拍的第一個字移到上一拍的最後（Alt+←）">← 第一個字到上一拍</button>
     <button type="button" class="btn small" data-dir="1" title="這拍的最後一個字移到下一拍的最前面（Alt+→）">最後一個字到下一拍 →</button>
   </div>
+  <div class="ed-row ed-voices" hidden></div>
   <div class="ed-row ed-insert">
     <span class="label">後面插</span>
     <div class="ed-chips ins-n"></div>
