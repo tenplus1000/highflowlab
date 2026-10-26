@@ -15,8 +15,8 @@ and the grid lights up as it plays, so the same page is your notebook and your k
 - Metronome and your own beat on one clock; drag the waveform to set where beat 1 lands
 - Playback highlights the syllable you are hearing
 - While playing, a thin bar stays at the top: stop, where you are, and the section labels to jump to
-- Mark rhymes: pick one of eight groups (keys 1–8) and sweep over syllables; a run of syllables
-  in a row is one multi-syllable rhyme. Groups are saved with the song
+- Mark rhymes: pick a group (as many as you need) and sweep over syllables; a run of syllables
+  in a row is one multi-syllable rhyme, and a syllable can sit in several groups. Saved with the song
 - Export the bar-per-line draft; save / open songs as `.hfl.json`
 
 ## Run it

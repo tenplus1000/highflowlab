@@ -6,11 +6,21 @@ import {
 
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
+// Rhyme group colours: eight picked by hand, then hues spread around the wheel.
+const RHYME_COLORS = ['#ff8f8f', '#ffbe6b', '#eee86f', '#8ff0a4', '#6fd3ff', '#9aa6ff', '#e19dff', '#ff9fd2'];
+export function rhymeColor(n) {
+  return RHYME_COLORS[n] || `hsl(${Math.round((n * 137.508 + 18) % 360)} 82% 72%)`;
+}
+// A, B, … Z, then AA, AB, …
+export function rhymeName(n) {
+  return n < 26 ? String.fromCharCode(65 + n) : rhymeName(Math.floor(n / 26) - 1) + String.fromCharCode(65 + (n % 26));
+}
+
 export class Grid {
   constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint }) {
     this.root = root;
     this.onPaint = onPaint;
-    this.paint = null;     // a rhyme group (0–7) or 'erase' while marking rhymes; null otherwise
+    this.paint = null;     // a rhyme group (0, 1, …) or 'erase' while marking rhymes; null otherwise
     this.onMoveMarker = onMoveMarker;
     this.onTrace = onTrace;
     this.onDrop = onDrop;
@@ -109,8 +119,9 @@ export class Grid {
     window.addEventListener('pointercancel', up);
   }
 
-  // Marking rhymes: press a syllable and sweep over the ones after it. Starting on a syllable
-  // already in the chosen group takes the sweep out of the group instead.
+  // Marking rhymes: press a syllable and sweep over the ones after it to add them to the group
+  // (they stay in any other group too). Starting on a syllable already in the group takes the
+  // sweep out of it instead; the eraser takes syllables out of every group.
   startPaint(e) {
     const at = (x, y) => {
       const cell = document.elementFromPoint(x, y)?.closest('.cell');
@@ -121,7 +132,8 @@ export class Grid {
     const first = at(e.clientX, e.clientY);
     if (!first) return;
     const tok = this.song.beats[first.i]?.slots[first.k];
-    const value = this.paint === 'erase' || (tok && tok.r === this.paint) ? null : this.paint;
+    const value = this.paint === 'erase' ? { mode: 'clear' }
+      : { g: this.paint, mode: tok?.r?.includes(this.paint) ? 'remove' : 'add' };
     const done = new Set();
     let started = false;
     const mark = (p) => {
@@ -374,7 +386,14 @@ export class Grid {
       else {
         s.textContent = tok.t;
         if (tok.j) s.classList.add('join');
-        if (Number.isInteger(tok.r)) { s.classList.add('rh'); s.style.setProperty('--rh', `var(--rhyme-${tok.r})`); }
+        if (tok.r?.length) {
+          s.classList.add('rh');
+          s.classList.toggle('hot', tok.r.includes(this.paint));
+          s.style.setProperty('--rh', rhymeColor(tok.r[0]));
+          // one coloured line per group, stacked from the bottom
+          s.style.setProperty('--lines', tok.r.map((g, n) => `inset 0 ${-3 * (n + 1)}px 0 ${rhymeColor(g)}`).join(', '));
+          s.title = tok.r.map(rhymeName).join('、') + ' 組';
+        }
         if (isLatin(tok.t) && tok.t.length > 3) s.classList.add('long');
       }
       surface.append(s);

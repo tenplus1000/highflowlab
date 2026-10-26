@@ -267,17 +267,20 @@ test('a syllable steps into the next beat and both beats resize', () => {
 test('rhyme groups live on syllables, survive retyping and saving, and runs make one member', () => {
   const s = newSong({ bars: 1 });
   s.beats = ['每天', '多少', '風', '我想'].map((t) => beatFromText(t));
-  s.beats[2].slots[0].r = 0;                          // 人
-  s.beats[1].slots[0].r = 1;                          // 多少 as a two-syllable rhyme
-  s.beats[1].slots[1].r = 1;
+  s.beats[2].slots[0].r = 0;                          // 風, the way older saves wrote it
+  s.beats[1].slots[0].r = [1];                        // 多少 as a two-syllable rhyme
+  s.beats[1].slots[1].r = [1, 11];                    // 少 also rhymes another way, in group 12
   const saved = normalizeSong(JSON.parse(JSON.stringify(s)));
-  assert.equal(saved.beats[2].slots[0].r, 0);
-  assert.equal(normalizeSong({ beats: [{ slots: [{ t: '人', r: 9 }] }] }).beats[0].slots[0].r, undefined);
+  assert.deepEqual(saved.beats[2].slots[0].r, [0]);
+  assert.deepEqual(saved.beats[1].slots[1].r, [1, 11]);
+  assert.equal(normalizeSong({ beats: [{ slots: [{ t: '人', r: [-1, 'x'] }] }] }).beats[0].slots[0].r, undefined);
   const groups = rhymeMembers(saved);
+  assert.equal(groups.length, 12);
   assert.deepEqual(groups[0].map((m) => m.text), ['風']);
   assert.deepEqual(groups[1].map((m) => [m.text, m.n]), [['多少', 2]]);
-  // typing more into the beat keeps the marked syllable's group
+  assert.deepEqual(groups[11].map((m) => [m.text, m.n]), [['少', 1]]);
+  // typing more into the beat keeps the marked syllable's groups
   const typed = keepRhymes(saved.beats[2], beatFromText('風啊'));
-  assert.deepEqual(typed.slots.map((t) => t.r), [0, undefined]);
+  assert.deepEqual(typed.slots.map((t) => t.r), [[0], undefined]);
   assert.equal(keepRhymes(saved.beats[2], beatFromText('神')).slots[0].r, undefined);
 });

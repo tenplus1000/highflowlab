@@ -2,12 +2,12 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, RHYME_GROUPS, keepRhymes, rhymeMembers,
+  gridText, applyAgent, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
-import { Grid, Editor } from './grid.js';
+import { Grid, Editor, rhymeColor, rhymeName } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
 
@@ -132,11 +132,15 @@ const grid = new Grid($('#grid'), {
   onPaint: (i, k, value, phase) => {
     if (phase === 'end') { changed(false); return true; }
     const tok = song.beats[i].slots[k];
-    if ((tok.r ?? null) === value) return false;
+    const had = tok.r || [];
+    const r = value.mode === 'clear' ? []
+      : value.mode === 'remove' ? had.filter((g) => g !== value.g)
+        : had.includes(value.g) ? had : [...had, value.g];
+    if (r.length === had.length && r.every((g, n) => g === had[n])) return false;
     if (phase === 'start') remember();
     const slots = song.beats[i].slots.slice();
     const next = { t: tok.t, j: tok.j };
-    if (value !== null) next.r = value;
+    if (r.length) next.r = r;
     slots[k] = next;
     song.beats[i] = { slots };
     return true;
@@ -669,20 +673,9 @@ drop.addEventListener('drop', (e) => {
 });
 
 // ---------- rhymes ----------
-// Pick a group, then sweep over syllables to put them in it; the group's colour marks them.
+// Pick a group, then sweep over syllables to put them in it; a syllable can be in several groups.
+// The palette shows every group up to the highest one in use, plus one new group to start.
 
-const LETTERS = 'ABCDEFGH';
-
-for (let n = 0; n < RHYME_GROUPS; n++) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'rhyme';
-  b.dataset.r = n;
-  b.style.setProperty('--rh', `var(--rhyme-${n})`);
-  b.innerHTML = `<span class="rh-dot"></span><span class="rh-name">${LETTERS[n]}</span><span class="rh-count"></span>`;
-  b.addEventListener('click', () => setPaint(grid.paint === n ? null : n));
-  $('#rhymes').append(b);
-}
 $('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? null : 'erase'));
 $('#rhyme-done').addEventListener('click', () => setPaint(null));
 
@@ -690,27 +683,46 @@ function setPaint(value) {
   grid.paint = value;
   if (value !== null) closeEditor();
   document.body.classList.toggle('painting', value !== null);
-  for (const b of document.querySelectorAll('#rhymes .rhyme')) b.classList.toggle('on', Number(b.dataset.r) === value);
   $('#rhyme-erase').classList.toggle('on', value === 'erase');
   $('#rhyme-done').hidden = value === null;
   $('#rhyme-tip').textContent = value === null
     ? '選一組顏色開始標'
     : value === 'erase'
-      ? '拖過字＝取消標記 · 1–8 換組 · Esc 結束'
-      : `拖過字＝標進 ${LETTERS[value]} 組（連著拖＝多押）· 從已在這組的字開始拖＝取消 · 1–8 換組、0 橡皮擦 · Esc 結束`;
+      ? '拖過字＝拿掉它所有的組 · Esc 結束'
+      : `拖過字＝加進 ${rhymeName(value)} 組（連著拖＝多押；在別組的字也可以再加）· 從已在這組的字開始拖＝拿出這組 · 1–9 換組、N 新的一組、0 橡皮擦 · Esc 結束`;
+  for (const el of grid.root.querySelectorAll('.slot.rh')) el.classList.remove('hot');
+  if (Number.isInteger(value)) {
+    for (const [i, beat] of song.beats.entries()) {
+      beat.slots.forEach((tok, k) => { if (tok?.r?.includes(value)) grid.cells[i]?.querySelectorAll('.slot')[k]?.classList.add('hot'); });
+    }
+  }
+  syncRhymes();
 }
 
-// How many members each group has (a run of syllables in a row is one member).
+let rhymeCount = 0;   // groups up to the highest one in use
+
 function syncRhymes() {
   const groups = rhymeMembers(song);
-  for (const b of document.querySelectorAll('#rhymes .rhyme')) {
-    const list = groups[Number(b.dataset.r)];
+  rhymeCount = groups.length;
+  const shown = Math.max(groups.length, Number.isInteger(grid.paint) ? grid.paint + 1 : 0);
+  const box = $('#rhymes');
+  box.replaceChildren();
+  for (let n = 0; n <= shown; n++) {
+    const list = groups[n] || [];
+    const fresh = n === shown;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `rhyme${list.length ? ' used' : ''}${fresh ? ' add' : ''}${grid.paint === n ? ' on' : ''}`;
+    b.style.setProperty('--rh', rhymeColor(n));
+    b.innerHTML = '<span class="rh-dot"></span><span class="rh-name"></span><span class="rh-count"></span>';
+    b.querySelector('.rh-name').textContent = fresh ? `＋ ${rhymeName(n)}` : rhymeName(n);
     b.querySelector('.rh-count').textContent = list.length ? String(list.length) : '';
-    b.classList.toggle('used', list.length > 0);
     const most = Math.max(0, ...list.map((m) => m.n));
     b.title = list.length
-      ? `${LETTERS[b.dataset.r]} 組 ${list.length} 處${most > 1 ? `（最長 ${most} 押）` : ''}：${list.slice(0, 12).map((m) => m.text).join('、')}${list.length > 12 ? '…' : ''}`
-      : `${LETTERS[b.dataset.r]} 組（還沒用）`;
+      ? `${rhymeName(n)} 組 ${list.length} 處${most > 1 ? `（最長 ${most} 押）` : ''}：${list.slice(0, 12).map((m) => m.text).join('、')}${list.length > 12 ? '…' : ''}`
+      : fresh ? `開一組新的（${rhymeName(n)}）` : `${rhymeName(n)} 組（沒有字）`;
+    b.addEventListener('click', () => setPaint(grid.paint === n ? null : n));
+    box.append(b);
   }
 }
 setPaint(null);
@@ -810,8 +822,9 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, [contenteditable]');
   if (e.key === 'Escape' && grid.paint !== null && !typing) { setPaint(null); return; }
   if (grid.paint !== null && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const digit = /^(Digit|Numpad)([1-8])$/.exec(e.code);
-    if (digit) { e.preventDefault(); setPaint(Number(digit[2]) - 1); return; }
+    const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+    if (digit) { e.preventDefault(); setPaint(Math.min(Number(digit[2]) - 1, rhymeCount)); return; }
+    if (e.code === 'KeyN') { e.preventDefault(); setPaint(rhymeCount); return; }
     if (e.code === 'Digit0' || e.code === 'Numpad0') { e.preventDefault(); setPaint('erase'); return; }
   }
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }

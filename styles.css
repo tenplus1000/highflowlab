@@ -28,15 +28,6 @@
   --marker: #b9a4ff;
   --marker-ink: #1d1638;
 
-  /* rhyme groups A–H */
-  --rhyme-0: #ff8f8f;
-  --rhyme-1: #ffbe6b;
-  --rhyme-2: #eee86f;
-  --rhyme-3: #8ff0a4;
-  --rhyme-4: #6fd3ff;
-  --rhyme-5: #9aa6ff;
-  --rhyme-6: #e19dff;
-  --rhyme-7: #ff9fd2;
 
   --radius: 14px;
   --cell-h: 64px;
@@ -453,8 +444,9 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 .slot.rh {
   color: var(--rh);
   background: color-mix(in oklab, var(--rh), transparent 88%);
-  box-shadow: inset 0 -3px 0 color-mix(in oklab, var(--rh), transparent 15%);
+  box-shadow: var(--lines);
 }
+body.painting .slot.rh:not(.hot) { opacity: 0.4; }
 .slot.on {
   color: var(--playhead);
   transform: translateY(-1px) scale(1.12);
@@ -818,6 +810,8 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   gap: 10px;
 }
 .rhymes { display: flex; gap: 6px; flex-wrap: wrap; }
+.rhyme.add { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); background: transparent; }
+.rhyme.add .rh-dot { opacity: 0.35; }
 .rhyme {
   display: inline-flex;
   align-items: center;
