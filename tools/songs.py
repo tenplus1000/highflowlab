@@ -3,6 +3,8 @@ can all read and change the same song.
 
     <folder>/<id>.hfl.json        the song (what the page keeps in memory)
     <folder>/beats/<id>.<ext>     its beat track
+    <folder>/.versions/<id>/<yyyymmdd-hhmm>.hfl.json   the song as it was saved, one per minute
+    <folder>/.edits/<id>.jsonl    every edit made on the page (kind, bars before and after)
 
 The folder comes from HFL_SONGS_DIR (environment, then local.env) (default: data/songs in the repo, which is
 not committed). A song's version is its file's mtime and size: a write names the version it
@@ -13,7 +15,9 @@ they have not seen.
 import json
 import os
 import re
+import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import agent
@@ -79,7 +83,20 @@ def write(song_id: str, song: dict, base: str):
     path = song_path(song_id)
     if path.is_file() and version(path) != base:
         return "conflict", read(song_id)
-    return "ok", _write(path, song)
+    out = _write(path, song)
+    keep_version(song_id, path)
+    return "ok", out
+
+
+def keep_version(song_id: str, path: Path) -> None:
+    """A copy of the saved song, one per minute (later saves in the same minute replace it)."""
+    folder_ = folder() / ".versions" / song_id
+    folder_.mkdir(parents=True, exist_ok=True)
+    target = folder_ / f"{time.strftime('%Y%m%d-%H%M')}{SUFFIX}"
+    fd, tmp = tempfile.mkstemp(dir=folder_, prefix=".tmp-")
+    os.close(fd)
+    shutil.copyfile(path, tmp)
+    os.replace(tmp, target)
 
 
 def create(title: str, song: dict) -> dict:

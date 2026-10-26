@@ -44,6 +44,12 @@ is `data/songs/` unless `local.env` says otherwise:
 HFL_SONGS_DIR=/path/to/your/songs
 ```
 
+Every edit made on the page is also logged next to the songs, in `<folder>/.edits/<name>.jsonl`:
+what kind of edit (typing, a magic number and its digits, a syllable stepped, the agent…), the
+beats it changed, and the bars around them before and after. And each save keeps a copy of the
+song in `<folder>/.versions/<name>/` (one per minute). Both stay on this machine; they are there
+to learn from later.
+
 Opened from a plain static server, the page keeps the song in the browser instead
 (localStorage / IndexedDB); the first time it reaches `tools/serve.py`, that song moves into a
 file. Page errors and interrupted drags are logged to `data/client-log.jsonl`.

@@ -11,6 +11,7 @@
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
+    POST /api/edits                 one edit (kind, bars before and after) → <songs folder>/.edits/<song>.jsonl
 """
 
 import http.server
@@ -138,6 +139,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parts, _ = self.route()
+        if parts == ["api", "edits"]:
+            # what the writer changed, to learn from: one line per edit, per song
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                row = json.loads(self.rfile.read(min(length, 2_000_000)).decode("utf-8"))
+                song_id = str(row.get("song") or "")
+                if not songs.valid_id(song_id):
+                    raise ValueError("bad song id")
+            except (ValueError, json.JSONDecodeError):
+                self.send_response(400)
+                self.end_headers()
+                return
+            path = songs.folder() / ".edits" / f"{song_id}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **row}, ensure_ascii=False) + "\n")
+            self.send_response(204)
+            self.end_headers()
+            return
         if parts == ["api", "log"]:
             # what the page saw (errors, interrupted drags), so problems on the writer's
             # own browser can be read afterwards

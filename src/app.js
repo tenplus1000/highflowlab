@@ -19,6 +19,7 @@ let song = browserSong || newSong({ bpm: 90, bars: 8 });
 const files = new SongFiles({
   onRemote: (remote, { conflict }) => {
     // the file changed under us: take it, and keep what was on screen one Ctrl+Z away
+    noteEdit(conflict ? 'conflict' : 'file-changed');
     past.push(JSON.stringify(song));
     future.length = 0;
     song = normalizeSong(remote);
@@ -27,6 +28,7 @@ const files = new SongFiles({
     closeEditor();
     syncControls();
     changed(true, false);
+    flushEdit();
     syncUndo();
     toast(conflict ? '檔案在你改的同時也被改了：先載入檔案的版本，Ctrl+Z 回到你的' : '檔案有更新，已載入（Ctrl+Z 退回）');
   },
@@ -98,7 +100,7 @@ const grid = new Grid($('#grid'), {
     else setCue(beat);
   },
   onDrop: (from, to, x, y) => {
-    remember();
+    remember('move-cells');
     if (picked.size > 1 && picked.has(from)) {
       // move the picked cells together, keeping their spacing; they land over whatever is there
       const d = to - from;
@@ -133,7 +135,7 @@ const grid = new Grid($('#grid'), {
     if (moveLabel(from, gridToTrack(i))) water.drop(x, y, 1);
   },
   onUnrest: (from) => {
-    remember();
+    remember('unrest');
     song = removeRest(song, from);
     changed();
   },
@@ -145,7 +147,7 @@ const grid = new Grid($('#grid'), {
       : value.mode === 'remove' ? had.filter((g) => g !== value.g)
         : had.includes(value.g) ? had : [...had, value.g];
     if (r.length === had.length && r.every((g, n) => g === had[n])) return false;
-    if (phase === 'start') remember();
+    if (phase === 'start') remember('rhyme');
     const slots = song.beats[i].slots.slice();
     const next = { t: tok.t, j: tok.j };
     if (r.length) next.r = r;
@@ -156,7 +158,7 @@ const grid = new Grid($('#grid'), {
   onSing: (i, value, phase) => {
     if (phase === 'end') { changed(false); return true; }
     if ((song.beats[i].by ?? null) === value) return false;
-    if (phase === 'start') remember();
+    if (phase === 'start') remember('singer');
     song = setSinger(song, [i], value);
     grid.song = song;
     return true;
@@ -165,7 +167,7 @@ const grid = new Grid($('#grid'), {
 
 const editor = new Editor($('#editor'), {
   onChange: (i, beat) => {
-    if (editedBeat !== i) { remember(); editedBeat = i; }
+    if (editedBeat !== i) { remember('type'); editedBeat = i; }
     song.beats[i] = { ...song.beats[i], slots: keepRhymes(song.beats[i], beat).slots };
     grid.update(i);
     changed(false);
@@ -206,7 +208,7 @@ const editor = new Editor($('#editor'), {
       toast(room ? `這一段結尾只剩 ${room} 拍空的，插不下 ${n} 拍；改用「整首往後推」` : '這一段結尾沒有空拍可以推；改用「整首往後推」');
       return;
     }
-    remember();
+    remember('insert-beats', { n, mode });
     song = next;
     syncControls();
     changed();
@@ -237,7 +239,7 @@ function copyPicked(cut) {
   const list = [...picked].sort((a, b) => a - b);
   clip = list.map((k) => ({ d: k - list[0], beat: JSON.parse(JSON.stringify(song.beats[k])) }));
   if (cut) {
-    remember();
+    remember('cut');
     for (const k of list) song.beats[k] = emptyBeat();
     changed();
   }
@@ -253,7 +255,7 @@ function pasteCells() {
   for (const c of clip) {
     if (restAt(song, Math.floor((at + c.d) / BEATS_PER_BAR))) { toast('貼的範圍碰到無人聲的小節，先取消無人聲或換個位置'); return; }
   }
-  remember();
+  remember('paste');
   for (const c of clip) song.beats[at + c.d] = JSON.parse(JSON.stringify(c.beat));
   picked = new Set(clip.map((c) => at + c.d));
   anchor = at;
@@ -268,7 +270,7 @@ function stepWord(i, dir) {
   if (j < 0 || j >= song.beats.length || restAt(song, Math.floor(j / BEATS_PER_BAR))) { toast('那一邊沒有可以站的拍'); return; }
   const next = stepSyllable(song, i, dir);
   if (!next) { toast('這一拍沒有字可以移'); return; }
-  remember();
+  remember('step-syllable', { dir });
   const reopen = editor.isOpen;
   song = next;
   grid.song = song;   // the grid draws from the song object it was given
@@ -286,7 +288,7 @@ function slide(dir) {
   const to = list.length > 1 ? list[list.length - 1] : song.beats.length - 1;
   const next = shiftSlots(song, from, to, dir);
   if (!next) { toast(dir > 0 ? '最後一格有字（或會跑進無人聲的小節），沒辦法再往後' : '第一格有字（或會跑進無人聲的小節），沒辦法再往前'); return; }
-  remember();
+  remember('slide', { dir });
   song = next;
   changed();
   const where = list.length > 1 ? `選的 ${list.length} 格` : list.length ? `${beatName(gridToTrack(from))}以後` : '整首';
@@ -331,7 +333,7 @@ function applyMagic() {
   const counts = [...magicInput.value.replace(/\D/g, '')].map(Number);
   const r = regroupBeats(song, list, counts);
   if (r.error) { toast(`沒有改：${r.error}`); syncMagic(); return; }
-  remember();
+  remember('magic', { digits: counts.join(''), beats: list });
   song = r.song;
   magic.hidden = true;
   changed();
@@ -352,7 +354,7 @@ $('#slide-on').addEventListener('click', () => slide(1));
 
 function moveLabel(from, to) {
   if (to === from) { changed(); return false; }
-  remember();
+  remember('move-label');
   song = moveMarker(song, from, to);
   changed();
   toast(`段落標籤移到${beatName(to)}`);
@@ -376,7 +378,7 @@ function pickAll() {
 function clearPicked() {
   const list = [...picked].filter((k) => song.beats[k] && song.beats[k].slots.some(Boolean));
   if (!list.length) return;
-  remember();
+  remember('clear');
   for (const k of list) { song.beats[k] = emptyBeat(); grid.update(k); }
   closeEditor();
   changed(false);
@@ -391,7 +393,67 @@ const past = [];
 const future = [];
 let editedBeat = null;     // typing into one beat counts as one change
 
-function remember() {
+// ---------- the edit log ----------
+// Every change goes to the local server as one line: what kind of edit, and the bars it touched
+// before and after (<songs folder>/.edits/<song>.jsonl), to learn from later. A change is logged when the
+// next one starts or a moment after it ends, so typing into a beat is one entry.
+
+let logged = null;        // the song as last logged (JSON of what edits can change)
+let pendingEdit = null;   // { kind, extra } of the change being made
+let editTimer = 0;
+const editState = (x) => JSON.stringify({ beats: x.beats, markers: x.markers, rests: x.rests, singers: x.singers, startBar: x.startBar });
+
+function noteEdit(kind, extra) {
+  flushEdit();
+  pendingEdit = { kind, extra };
+}
+
+function flushEdit() {
+  clearTimeout(editTimer);
+  const edit = pendingEdit;
+  pendingEdit = null;
+  if (!files.on || logged === null) { logged = editState(song); return; }
+  const now = editState(song);
+  if (now === logged) return;
+  const before = JSON.parse(logged);
+  logged = now;
+  const lead = song.startBar || 0;
+  const changedBeats = [];
+  const n = Math.max(before.beats.length, song.beats.length);
+  for (let i = 0; i < n; i++) {
+    if (JSON.stringify(before.beats[i]) !== JSON.stringify(song.beats[i])) changedBeats.push(i);
+  }
+  // the bars touched, with one bar of context each side, as the grid text a model would read
+  const bars = [...new Set(changedBeats.map((i) => Math.floor(i / BEATS_PER_BAR)))];
+  const around = [...new Set(bars.flatMap((b) => [b - 1, b, b + 1]))].filter((b) => b >= 0).sort((a, b) => a - b);
+  const text = (x) => around.map((b) => {
+    const beats = [];
+    for (let k = 0; k < BEATS_PER_BAR; k++) {
+      const beat = x.beats[b * BEATS_PER_BAR + k];
+      beats.push(beat && beat.slots.some(Boolean) ? beatToText(beat) : '_');
+    }
+    return `${lead + b + 1}: ${beats.join(' | ')}`;
+  }).join('\n');
+  const row = {
+    song: files.id,
+    kind: edit?.kind || 'other',
+    ...(edit?.extra ? { extra: edit.extra } : {}),
+    bars: bars.map((b) => lead + b + 1),
+    beats: changedBeats.map((i) => ({ i, before: before.beats[i] || null, after: song.beats[i] || null })),
+    before_text: text(before),
+    after_text: text(song),
+    ...(JSON.stringify(before.markers) !== JSON.stringify(song.markers) ? { markers: { before: before.markers, after: song.markers } } : {}),
+    ...(JSON.stringify(before.rests) !== JSON.stringify(song.rests) ? { rests: { before: before.rests, after: song.rests } } : {}),
+    ...(JSON.stringify(before.singers) !== JSON.stringify(song.singers) ? { singers: { before: before.singers, after: song.singers } } : {}),
+  };
+  if (!changedBeats.length && !row.markers && !row.rests && !row.singers) return;   // only colours or the like
+  try {
+    navigator.sendBeacon('/api/edits', new Blob([JSON.stringify(row)], { type: 'application/json' }));
+  } catch { /* no server */ }
+}
+
+function remember(kind = 'edit', extra = null) {
+  noteEdit(kind, extra);
   const snap = JSON.stringify(song);
   if (past[past.length - 1] !== snap) past.push(snap);
   if (past.length > 200) past.shift();
@@ -401,6 +463,7 @@ function remember() {
 
 function undo() {
   if (!past.length) return;
+  noteEdit('undo');
   future.push(JSON.stringify(song));
   restore(past.pop());
   toast('已復原');
@@ -408,6 +471,7 @@ function undo() {
 
 function redo() {
   if (!future.length) return;
+  noteEdit('redo');
   past.push(JSON.stringify(song));
   restore(future.pop());
   toast('已重做');
@@ -472,7 +536,7 @@ function syncVoices(i) {
     up.textContent = '換成主層';
     up.addEventListener('pointerdown', (e) => e.preventDefault());
     up.addEventListener('click', () => {
-      remember();
+      remember('voice-swap');
       const beat = song.beats[i];
       const { over: _, ...main } = beat;
       const rest = over.filter((_x, n) => n !== k);
@@ -488,7 +552,7 @@ function syncVoices(i) {
     drop.textContent = '刪掉這層';
     drop.addEventListener('pointerdown', (e) => e.preventDefault());
     drop.addEventListener('click', () => {
-      remember();
+      remember('voice-drop');
       const rest = over.filter((_x, n) => n !== k);
       const { over: _, ...main } = song.beats[i];
       song.beats[i] = rest.length ? { ...main, over: rest } : main;
@@ -606,7 +670,7 @@ for (const n of ROW_CHOICES) {
 }
 
 $('#add-bars').addEventListener('click', () => {
-  remember();
+  remember('add-bars');
   song = withBars(song, song.beats.length / BEATS_PER_BAR + 4);
   syncControls();
   changed();
@@ -684,7 +748,7 @@ function openMarker(beat, rect) {
 function saveMarker() {
   if (mkBeat === null) return;
   const m = (song.markers || []).find((x) => x.beat === mkBeat);
-  if (m && m.name !== (mkName.value.trim() || '段落')) remember();
+  if (m && m.name !== (mkName.value.trim() || '段落')) remember('rename-label');
   song = renameMarker(song, mkBeat, mkName.value.trim() || '段落');
   changed();
 }
@@ -701,7 +765,7 @@ mkName.addEventListener('keydown', (e) => {
 });
 $('#mk-done').addEventListener('click', () => { saveMarker(); closeMarker(); });
 $('#mk-delete').addEventListener('click', () => {
-  remember();
+  remember('delete-label');
   song = removeMarker(song, mkBeat);
   closeMarker();
   changed();
@@ -715,7 +779,7 @@ document.addEventListener('pointerdown', (e) => {
 
 $('#marker-add').addEventListener('click', () => {
   const beat = selection ? selection[0] : cueBeat();
-  remember();
+  remember('add-label');
   song = addMarker(song, beat, '');
   changed();
   const tag = document.querySelector(`.section-tag[data-beat="${beat}"]`);
@@ -727,7 +791,7 @@ $('#rest-mark').addEventListener('click', () => {
   const a = Math.round(trackToGrid(selection[0]) / BEATS_PER_BAR);
   const b = Math.round(trackToGrid(selection[1]) / BEATS_PER_BAR) - 1;
   if (b < a) { toast('選的這段不到一小節，無人聲要以整小節標'); return; }
-  remember();
+  remember('mark-rest');
   const next = addRest(song, a, b);
   if (!next) { toast('這段裡有詞，先把詞清掉才能標成無人聲'); return; }
   song = next;
@@ -971,7 +1035,7 @@ function setRhymeColor(n, c) {
   const colors = (song.rhymeColors || []).slice();
   while (colors.length <= n) colors.push(null);
   if ((colors[n] || null) === c) { closeColors(); return; }
-  remember();
+  remember('rhyme-color');
   colors[n] = c;
   while (colors.length && !colors[colors.length - 1]) colors.pop();
   song = { ...song, rhymeColors: colors };
@@ -1025,7 +1089,7 @@ $('#rhymes').addEventListener('pointerdown', (e) => {
     if (!over) return;
     const to = Number(over.dataset.r);
     over.classList.remove('drop-here');
-    remember();
+    remember('rhyme-order', { from, to });
     // every group keeps the colour it shows now, wherever it ends up
     const count = Math.max(rhymeCount, from + 1, to + 1);
     song = { ...song, rhymeColors: Array.from({ length: count }, (_, g) => rhymeColor(g, song)) };
@@ -1159,7 +1223,7 @@ function openSinger(n, chip) {
   const save = () => {
     const name = input.value.trim();
     if (!name) { input.focus(); toast('先打名字'); return; }
-    remember();
+    remember('singer-edit');
     const singers = song.singers.map((x) => ({ ...x }));
     singers[n] = { name: name.slice(0, 30), ...(color ? { color } : {}) };
     song = { ...song, singers };
@@ -1189,7 +1253,7 @@ function closeSinger() {
 
 // Remove a singer: their beats are no longer marked; the singers after them move up one.
 function removeSinger(n) {
-  remember();
+  remember('singer-remove');
   const fix = (x) => {
     if (!Number.isInteger(x.by)) return x;
     if (x.by === n) { const { by: _, ...rest } = x; return rest; }
@@ -1226,7 +1290,7 @@ $('#merge-file').addEventListener('change', async (e) => {
   }
   const merged = mergeSongs(song, other);
   if (!merged) { toast(`速度不同（這首 ${fmt(song.bpm)}、那個檔 ${fmt(other.bpm)} BPM），拍子對不上，沒有合併`); return; }
-  remember();
+  remember('merge');
   song = merged.song;
   closeEditor();
   syncControls();
@@ -1393,7 +1457,7 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault();
       if (n < minSlots(song.beats[i])) { toast(`這一拍有 ${minSlots(song.beats[i])} 個音節，至少要拆 ${minSlots(song.beats[i])} 格`); return; }
       if (n !== song.beats[i].slots.length) {
-        remember();
+        remember('slots', { n });
         song.beats[i] = setSlotCount(song.beats[i], n);
         grid.update(i);
         changed(false);
@@ -1446,7 +1510,7 @@ $('#paste-cancel').addEventListener('click', () => { pasteBox.hidden = true; });
 pasteBox.addEventListener('pointerdown', (e) => { if (e.target === pasteBox) pasteBox.hidden = true; });
 $('#paste-go').addEventListener('click', () => {
   if (!parseDraft(pasteText.value).length) { toast('沒有讀到歌詞'); return; }
-  remember();
+  remember('paste-draft');
   const r = importDraft(song, pasteText.value, pasteStart() - 1);
   song = r.song;
   pasteBox.hidden = true;
@@ -1613,7 +1677,7 @@ async function sendAgent() {
     const out = await res.json();
     wait.remove();
     if (!out.ok) { say('err', `沒有改：${out.error}`); return; }
-    remember();
+    remember('agent', { who: choice.key, message: text });
     const r = applyAgent(song, out.result);
     song = r.song;
     syncControls();
@@ -1680,7 +1744,7 @@ $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
-    remember();
+    remember('import-file');
     song = normalizeSong(JSON.parse(await f.text()));
     closeEditor();
     syncControls();
@@ -1705,6 +1769,8 @@ $('#copy-draft').addEventListener('click', async () => {
 function persist() {
   saveSong(song);
   files.save(song);
+  clearTimeout(editTimer);
+  editTimer = setTimeout(flushEdit, 1500);
 }
 
 // Open the song's file (moving the song this browser had into a file the first time),
@@ -1731,6 +1797,7 @@ async function connectFiles() {
   const got = await files.open(id);
   if (!got) { toast('打不開歌的檔案，先用瀏覽器裡的'); return; }
   song = normalizeSong(got);
+  logged = editState(song);
   syncControls();
   changed(true, false);
   syncSongMenu(list, id);
@@ -1799,7 +1866,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!songMenu.hidden && !e.target.closest('#song-menu, #songs')) songMenu.hidden = true;
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') songMenu.hidden = true; });
-window.addEventListener('pagehide', () => files.flush());
+window.addEventListener('pagehide', () => { flushEdit(); files.flush(); });
 
 // ---------- toast ----------
 
