@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
+  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -293,6 +293,61 @@ function slide(dir) {
   toast(`${where}的字往${dir > 0 ? '後' : '前'}一個字格（Ctrl+Z 可復原）`);
 }
 $('#slide-back').addEventListener('click', () => slide(-1));
+
+// The magic number: pick beats, type how many syllables each gets (442). One digit per beat and
+// a sum equal to the syllables make the layout exact, so the program does it.
+const magic = $('#magic');
+const magicInput = $('#magic-input');
+
+function openMagic() {
+  const list = [...picked].sort((a, b) => a - b);
+  if (!list.length) { toast('先選要重排的格子（Shift 點選一段）'); return; }
+  closeEditor();
+  magicInput.value = '';
+  magic.hidden = false;
+  const r = grid.cellEl(list[0]).getBoundingClientRect();
+  const w = magic.offsetWidth;
+  const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+  magic.style.left = `${left + window.scrollX}px`;
+  magic.style.top = `${r.bottom + window.scrollY + 14}px`;
+  magic.style.setProperty('--arrow', `${Math.min(Math.max(r.left + r.width / 2 - left, 20), w - 20)}px`);
+  syncMagic();
+  magicInput.focus({ preventScroll: true });
+}
+
+function syncMagic() {
+  const list = [...picked].sort((a, b) => a - b);
+  const words = list.reduce((n, i) => n + song.beats[i].slots.filter(Boolean).length, 0);
+  const digits = magicInput.value.replace(/\D/g, '');
+  const sum = [...digits].reduce((n, d) => n + Number(d), 0);
+  const hint = $('#magic-hint');
+  const ok = digits.length === list.length && sum === words;
+  hint.className = `magic-hint${digits ? (ok ? ' good' : ' bad') : ''}`;
+  hint.textContent = `選了 ${list.length} 格、${words} 個字 · 打了 ${digits.length} 位、加起來 ${sum}${ok ? ' · Enter 重排' : ''}`;
+}
+
+function applyMagic() {
+  const list = [...picked].sort((a, b) => a - b);
+  const counts = [...magicInput.value.replace(/\D/g, '')].map(Number);
+  const r = regroupBeats(song, list, counts);
+  if (r.error) { toast(`沒有改：${r.error}`); syncMagic(); return; }
+  remember();
+  song = r.song;
+  magic.hidden = true;
+  changed();
+  toast(`照 ${counts.join('')} 重排了 ${list.length} 格（Ctrl+Z 可復原）`);
+}
+
+magicInput.addEventListener('input', syncMagic);
+magicInput.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Enter') { e.preventDefault(); applyMagic(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); magic.hidden = true; }
+});
+$('#magic-open').addEventListener('click', openMagic);
+document.addEventListener('pointerdown', (e) => {
+  if (!magic.hidden && !e.target.closest('#magic, #magic-open')) magic.hidden = true;
+});
 $('#slide-on').addEventListener('click', () => slide(1));
 
 function moveLabel(from, to) {
@@ -454,7 +509,7 @@ function closeEditor() {
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
-  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot') && picked.size) { picked = new Set(); syncPicked(); }
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot, #magic') && picked.size) { picked = new Set(); syncPicked(); }
 });
 
 // ---------- render & save ----------
@@ -1299,6 +1354,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.target.closest('textarea, .mk-name, #title, #bpm')) {
     e.preventDefault();
     redo();
+  }
+  if (!typing && e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
+    e.preventDefault();
+    openMagic();
+    return;
   }
   if (!typing && e.altKey && e.shiftKey && !e.ctrlKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
     e.preventDefault();

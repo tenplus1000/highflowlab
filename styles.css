@@ -1072,3 +1072,11 @@ body.singing .grid .cell { cursor: crosshair; }
 .aw-sel b { color: var(--accent); font-weight: 500; }
 body.singing .singer-bar { width: 116px; }
 body.singing #grid { padding-left: 124px; }
+
+/* ---------- magic number ---------- */
+
+.magic { width: min(300px, calc(100vw - 16px)); }
+.magic .ed-text { font-family: var(--mono); letter-spacing: 0.2em; }
+.magic-hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.magic-hint.bad { color: #ffb4b4; }
+.magic-hint.good { color: var(--accent); }

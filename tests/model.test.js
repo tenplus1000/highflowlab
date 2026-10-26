@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -369,4 +369,21 @@ test('sliding syllables one slot keeps each beat\'s slots and carries words acro
   assert.equal(show(s), '_夜_的Night | _一 | _ | _');                 // untouched
   const rest = { ...s, rests: [[1, 1]], beats: [...s.beats, ...newSong({ bars: 1 }).beats] };
   assert.equal(shiftSlots(rest, 0, 7, 1) === null, false);          // nothing lands in bar 2
+});
+
+test('the magic number regroups picked beats when digits match beats and add up to the syllables', () => {
+  const s = newSong({ bars: 1 });
+  s.beats = [beatFromText('也_許有', 4), beatFromText('天_我_會_走', 7), beatFromText('_到_海_邊', 6), beatFromText('YA')];
+  s.beats[1].slots[0].r = [3];
+  s.beats[0].by = 0;
+  const show = (x) => x.beats.map((b) => b.slots.map((t) => (t ? t.t : '_')).join('')).join(' | ');
+  const r = regroupBeats(s, [0, 1, 2], [4, 4, 2]);
+  assert.equal(show(r.song), '也許有天 | 我會走到 | 海邊 | YA');
+  assert.deepEqual(r.song.beats[0].slots[3].r, [3]);                 // the rhyme rides with 天
+  assert.equal(r.song.beats[0].by, 0);                               // the singer stays on the beat
+  assert.equal(show(regroupBeats(s, [0, 1, 2], [4, 0, 6]).song), '也許有天 | _ | 我會走到海邊 | YA');
+  assert.match(regroupBeats(s, [0, 1, 2], [4, 4]).error, /3 格.*2 位/);
+  assert.match(regroupBeats(s, [0, 1, 2], [4, 4, 1]).error, /10 個字.*9/);
+  assert.ok(regroupBeats(s, [0, 1], [9, 1]).error);
+  assert.equal(show(s), '也_許有 | 天_我_會_走 | _到_海_邊 | YA');     // untouched
 });

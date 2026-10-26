@@ -619,6 +619,27 @@ export function shiftSlots(song, from, to, dir) {
   return { ...song, beats };
 }
 
+// The magic number: put the syllables of beats `list` (grid indices, in order) back so beat k
+// holds counts[k] of them, packed, nothing else changed. Two checks make it exact: one digit
+// per beat, and the digits add up to the syllables. Returns { song } or { error }.
+export function regroupBeats(song, list, counts) {
+  const beats = [...list].sort((a, b) => a - b);
+  const toks = beats.flatMap((i) => song.beats[i].slots.filter(Boolean));
+  const sum = counts.reduce((a, b) => a + b, 0);
+  if (counts.length !== beats.length) return { error: `選了 ${beats.length} 格，數字是 ${counts.length} 位` };
+  if (sum !== toks.length) return { error: `這幾格有 ${toks.length} 個字，數字加起來是 ${sum}` };
+  if (counts.some((n) => !Number.isInteger(n) || n < 0 || n > SLOT_CHOICES[SLOT_CHOICES.length - 1])) {
+    return { error: `每一位要在 0 到 ${SLOT_CHOICES[SLOT_CHOICES.length - 1]} 之間` };
+  }
+  const out = song.beats.slice();
+  let at = 0;
+  beats.forEach((i, k) => {
+    out[i] = { ...out[i], slots: counts[k] ? toks.slice(at, at + counts[k]) : [null] };
+    at += counts[k];
+  });
+  return { song: { ...song, beats: out } };
+}
+
 // Move a section label to another track beat.
 export function moveMarker(song, from, to) {
   const m = (song.markers || []).find((x) => x.beat === from);

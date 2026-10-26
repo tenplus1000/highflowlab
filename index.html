@@ -137,6 +137,7 @@
   <button type="button" class="btn small" id="pick-clear" disabled title="清掉選取的格子（Delete）">刪除選取</button>
   <span id="pick-count" class="label"></span>
   <span class="foot-sep"></span>
+  <button type="button" class="btn small" id="magic-open" title="選幾格，打每格要幾個字（例如 442）：位數＝格數、加總＝字數就重排（M）">魔術數字</button>
   <button type="button" class="btn small" id="slide-back" title="所有字沿著字格往前一格；選了一段就只動那段，選一格就從那格到結尾（Alt+Shift+←）">← 字往前一格</button>
   <button type="button" class="btn small" id="slide-on" title="所有字沿著字格往後一格；每拍切幾格不變（Alt+Shift+→）">字往後一格 →</button>
   <span class="foot-gap"></span>
@@ -154,6 +155,11 @@
 </section>
 
 <div id="song-menu" class="song-menu" hidden></div>
+<div id="magic" class="editor magic" hidden>
+  <div class="ed-where">魔術數字</div>
+  <input class="ed-text" id="magic-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="例如 442" aria-label="每格幾個字">
+  <p class="magic-hint" id="magic-hint"></p>
+</div>
 <div id="color-pop" class="color-pop" hidden></div>
 <div id="singer-pop" class="color-pop sg-pop" hidden></div>
 
