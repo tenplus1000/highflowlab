@@ -793,6 +793,18 @@ body.painting .slot.rh:not(.hot) { opacity: 0.4; }
 .mi-title { font-weight: 600; }
 .mi-meta { font-size: 12px; color: var(--muted); }
 .menu-item.add { color: var(--accent); font-weight: 600; }
+.menu-row { display: flex; align-items: stretch; gap: 2px; }
+.menu-row .menu-item { flex: 1; min-width: 0; text-decoration: none; }
+.menu-tab {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+}
+.menu-tab:hover { background: rgba(255, 255, 255, 0.06); color: var(--accent); }
 
 /* ---------- rhymes ---------- */
 

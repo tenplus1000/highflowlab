@@ -1782,7 +1782,11 @@ async function connectFiles() {
     if (saved?.blob) takeFile(new File([saved.blob], saved.name), false);
     return;
   }
-  let id = SongFiles.current();
+  // the tab's address names its song (?song=…), so tabs can each have their own;
+  // without one, the song this browser had open last
+  const asked = new URLSearchParams(location.search).get('song');
+  if (asked && !list.some((s) => s.id === asked)) toast(`找不到「${asked}」這首，先開上次的`);
+  let id = asked && list.some((s) => s.id === asked) ? asked : SongFiles.current();
   let moved = false;
   if (!id || !list.some((s) => s.id === id)) {
     if (browserSong) {
@@ -1796,7 +1800,10 @@ async function connectFiles() {
   }
   const got = await files.open(id);
   if (!got) { toast('打不開歌的檔案，先用瀏覽器裡的'); return; }
+  history.replaceState(null, '', songUrl(id));
+  watchTabs(id);
   song = normalizeSong(got);
+  document.title = `${song.title || id} · highflowlab`;
   logged = editState(song);
   syncControls();
   changed(true, false);
@@ -1819,18 +1826,47 @@ async function connectFiles() {
 
 const songMenu = $('#song-menu');
 
+// Two tabs on the same song write over each other: say so in both when it happens.
+function watchTabs(id) {
+  let channel;
+  try { channel = new BroadcastChannel('highflowlab'); } catch { return; }
+  channel.onmessage = (e) => {
+    if (e.data?.song !== id) return;
+    toast('另一個分頁也開著這首歌：兩邊都改會互相蓋掉，關掉一個比較安全');
+    if (e.data.hello) channel.postMessage({ song: id });
+  };
+  channel.postMessage({ song: id, hello: true });
+}
+
+const songUrl = (id) => `${location.pathname}?song=${encodeURIComponent(id)}`;
+
+// Each song is a link: a click opens it here, Ctrl/middle click (or the ↗) in a new tab.
 function syncSongMenu(list, id) {
   songMenu.replaceChildren();
   for (const s of list.length ? list : [{ id, title: song.title || id }]) {
-    const b = document.createElement('button');
-    b.type = 'button';
+    const row = document.createElement('div');
+    row.className = 'menu-row';
+    const b = document.createElement('a');
+    b.href = songUrl(s.id);
     b.className = `menu-item${s.id === id ? ' on' : ''}`;
     const when = s.changed ? new Date(s.changed * 1000).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     b.innerHTML = '<span class="mi-title"></span><span class="mi-meta"></span>';
     b.querySelector('.mi-title').textContent = s.title || s.id;
     b.querySelector('.mi-meta').textContent = [s.bpm ? `${s.bpm} BPM` : '', when].filter(Boolean).join(' · ');
-    b.addEventListener('click', () => switchSong(s.id));
-    songMenu.append(b);
+    b.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;   // the browser opens a new tab
+      e.preventDefault();
+      switchSong(s.id);
+    });
+    const tab = document.createElement('a');
+    tab.href = songUrl(s.id);
+    tab.target = '_blank';
+    tab.className = 'menu-tab';
+    tab.title = '在新分頁開';
+    tab.textContent = '↗';
+    tab.addEventListener('click', () => { songMenu.hidden = true; });
+    row.append(b, tab);
+    songMenu.append(row);
   }
   const add = document.createElement('button');
   add.type = 'button';
@@ -1848,7 +1884,7 @@ async function switchSong(id) {
   if (id === files.id) return;
   await files.flush();
   SongFiles.remember(id);
-  location.reload();
+  location.href = songUrl(id);
 }
 
 $('#songs').addEventListener('click', async (e) => {
