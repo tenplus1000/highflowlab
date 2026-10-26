@@ -4,6 +4,8 @@ import {
   BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars,
 } from './model.js';
 
+const DOUBLE_MS = 625;
+
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
 // Rhyme group colours. The first eight groups start with colours picked by hand; a later group
@@ -105,7 +107,15 @@ export class Grid {
       const head = e.target.closest('.row-head, .rest-box');
       if (head) { this.onCue(Number(head.dataset.beat)); return; }
       const cell = e.target.closest('.cell');
-      if (cell) this.onSelect(Number(cell.dataset.beat), e);
+      if (!cell) return;
+      const i = Number(cell.dataset.beat);
+      // two clicks on one beat within DOUBLE_MS open it (a bit more forgiving than the system's
+      // usual 500 ms); a third click starts over
+      const now = performance.now();
+      const again = this.lastClick && this.lastClick.i === i && now - this.lastClick.at < DOUBLE_MS;
+      this.lastClick = again ? null : { i, at: now };
+      this.onSelect(i, e);
+      if (again && this.paint === null && this.sing === null && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.onOpen(i);
     });
     const open = (e) => {
       const cell = e.target.closest('.cell');
@@ -113,7 +123,6 @@ export class Grid {
       e.preventDefault();
       this.onOpen(Number(cell.dataset.beat));
     };
-    root.addEventListener('dblclick', open);
     root.addEventListener('contextmenu', open);
   }
 
