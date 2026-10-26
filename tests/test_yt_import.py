@@ -13,6 +13,7 @@ class YtImport(unittest.TestCase):
 
     def test_title(self):
         self.assertEqual(y.clean_title("A《B》Official #tag #标签 @Chan"), "A《B》Official")
+        self.assertEqual(y.clean_title("X % Y @name【Delay】(Official Video)"), "X % Y 【Delay】(Official Video)")
 
     def test_bpm_text(self):
         self.assertEqual(y.bpm_from_text("x", "prod. 93 BPM"), 93.0)
@@ -46,6 +47,30 @@ class YtImport(unittest.TestCase):
         self.assertEqual(start_bar, 2)
         self.assertEqual(crowded, 2)
         self.assertEqual("".join(s["t"] for b in beats for s in b["slots"] if s), "甲乙丙丁")
+
+    def test_overlapping_lines_become_over(self):
+        # two lines sung together over beats 0-1 (120 BPM), then one alone
+        data = {"events": [
+            {"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "甲乙"}]},
+            {"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "丙丁"}]},
+            {"tStartMs": 2000, "dDurationMs": 1000, "segs": [{"utf8": "戊己"}]}]}
+        lines, _ = y.parse_json3(data)
+        self.assertEqual(len(y.layers_of(lines)), 2)
+        beats, start_bar, crowded, _, doubled = y.place_lines(lines, 0.0, 120)
+        self.assertEqual((crowded, doubled), (0, 2))
+        word = lambda slots: "".join(s["t"] for s in slots if s)
+        self.assertEqual(word(beats[0]["slots"]) + word(beats[1]["slots"]), "甲乙")
+        self.assertEqual(word(beats[0]["over"][0]["slots"]) + word(beats[1]["over"][0]["slots"]), "丙丁")
+        self.assertNotIn("over", beats[4])
+        self.assertEqual(word(beats[4]["slots"]) + word(beats[5]["slots"]), "戊己")
+
+    def test_small_overlap_is_not_two_voices(self):
+        data = {"events": [
+            {"tStartMs": 0, "dDurationMs": 1100, "segs": [{"utf8": "甲乙"}]},
+            {"tStartMs": 1000, "dDurationMs": 1000, "segs": [{"utf8": "丙丁"}]}]}
+        lines, _ = y.parse_json3(data)
+        self.assertEqual(len(y.layers_of(lines)), 1)
+        self.assertEqual(lines[0].end, 1.0)
 
     def test_fold_offset(self):
         offset, bar = y.fold_offset(1.9, 120, 0)

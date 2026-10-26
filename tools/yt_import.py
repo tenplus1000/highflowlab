@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 BEATS_PER_BAR = 4
 MAX_SLOTS = 8
 MANUAL_ORDER = ["zh-TW", "zh-Hant", "zh-HK", "zh", "zh-Hans", "zh-CN", "en"]
+OVERLAP = 0.3                # seconds two lines may run into each other before they count as sung together
 BPM_RANGE = (70.0, 180.0)
 MIN_CONFIDENCE = 1.25        # on-beat onset strength over the average phase, below which BPM is not trusted
 
@@ -107,8 +108,16 @@ def spread(tokens: list, start: float, end: float) -> list:
     return [(t, start + i * step) for i, t in enumerate(tokens)]
 
 
+class Line(list):
+    """One subtitle line: (syllable, seconds) in order, plus when the line starts and ends on screen."""
+    start = 0.0
+    end = 0.0
+
+
 def parse_json3(data: dict):
-    """(lines, wordwise): lines are lists of (syllable, seconds) in order."""
+    """(lines, wordwise): lines are Lines of (syllable, seconds) in order. A line that runs into the
+    next one by more than OVERLAP seconds keeps its own end (two voices); otherwise it ends where
+    the next begins."""
     events = [e for e in data.get("events", []) if e.get("segs") and "tStartMs" in e]
     events = [e for e in events if "".join(s.get("utf8", "") for s in e["segs"]).strip()]
     events.sort(key=lambda e: e["tStartMs"])
@@ -118,7 +127,9 @@ def parse_json3(data: dict):
         start = event["tStartMs"] / 1000
         end = start + event.get("dDurationMs", 0) / 1000
         if n + 1 < len(events):
-            end = min(end, events[n + 1]["tStartMs"] / 1000) if end > start else events[n + 1]["tStartMs"] / 1000
+            following = events[n + 1]["tStartMs"] / 1000
+            if end <= start or end - following <= OVERLAP:
+                end = min(end, following) if end > start else following
         if end <= start:
             end = start + 0.5
         segs = [s for s in event["segs"] if syllables(s.get("utf8", ""))]
@@ -132,6 +143,8 @@ def parse_json3(data: dict):
         else:
             line = spread(syllables("".join(s.get("utf8", "") for s in event["segs"])), start, end)
         if line:
+            line = Line(line)
+            line.start, line.end = start, end
             lines.append(line)
     return lines, wordwise and any(len(l) > 1 for l in lines)
 
@@ -225,44 +238,88 @@ def pick_slots(fracs: list) -> int:
     return best[1]
 
 
-def place(syls: list, offset: float, bpm: float):
-    """syls [(text, seconds)] in order → (beats, startBar, crowded, mean snap error seconds)."""
+def place_layer(syls: list, offset: float, bpm: float, first_bar: int, count: int):
+    """One voice on the grid: ([slots per beat], crowded, summed snap error seconds)."""
     spb = 60 / bpm
+    base = first_bar * BEATS_PER_BAR
     pos = []
     for text, t in syls:
-        g = max(0, math.floor((t - offset) / spb + 1e-9))
-        pos.append((text, t, g, (t - offset) / spb - g))
-    first_bar = pos[0][2] // BEATS_PER_BAR
-    last = max(p[2] for p in pos)
-    bars = (last - first_bar * BEATS_PER_BAR) // BEATS_PER_BAR + 1
-    count = bars * BEATS_PER_BAR
+        g = max(base, math.floor((t - offset) / spb + 1e-9))
+        pos.append((text, g - base, (t - offset) / spb - g))
     by_beat = {}
-    for text, t, g, f in pos:
-        by_beat.setdefault(g - first_bar * BEATS_PER_BAR, []).append(f)
+    for text, i, f in pos:
+        by_beat.setdefault(i, []).append(f)
     slots_in = [pick_slots(by_beat[i]) if i in by_beat else 1 for i in range(count)]
     beats = [[None] * n for n in slots_in]
     crowded, error, last_at = 0, 0.0, (-1, -1)
-    for text, t, g, f in pos:
-        i = g - first_bar * BEATS_PER_BAR
+    for text, i, f in pos:
         n = slots_in[i]
         want = (i, min(n - 1, int(f * n + 0.5)))
         at = want
         if at <= last_at:                                   # taken, or behind the previous syllable
             at = (last_at[0], last_at[1] + 1)
-            while at[0] < count and at[1] >= slots_in[at[0]]:
+            while at[0] < len(beats) and at[1] >= slots_in[at[0]]:
                 at = (at[0] + 1, 0)
-            if at[0] >= count:
+            if at[0] >= len(beats):
                 beats.append([None])
                 slots_in.append(1)
-                count += 1
         if at != want:
             crowded += 1
         beats[at[0]][at[1]] = {"t": text, "j": False}
         last_at = at
         error += abs((at[0] + at[1] / slots_in[at[0]]) - (i + f)) * spb
-    while len(beats) % BEATS_PER_BAR:
-        beats.append([None])
-    return [{"slots": b} for b in beats], first_bar, crowded, error / len(pos)
+    return beats, crowded, error
+
+
+def layers_of(lines: list) -> list:
+    """Lines → voices: a line goes to the first voice that has finished singing by the time it starts."""
+    ends, layers = [], []
+    for line in sorted(lines, key=lambda l: l.start):
+        for k, end in enumerate(ends):
+            if end - line.start <= OVERLAP:
+                break
+        else:
+            k = len(ends)
+            ends.append(0.0)
+            layers.append([])
+        ends[k] = line.end
+        layers[k].append(line)
+    return layers
+
+
+def place_lines(lines: list, offset: float, bpm: float):
+    """Lines → (beats, startBar, crowded, mean snap error seconds, beats with two voices).
+    Lines that overlap in time are separate voices; in a beat where voices all have syllables the
+    first stays in `slots` and the others go to `over`; a voice alone in a beat is just `slots`."""
+    spb = 60 / bpm
+    syls = [s for line in lines for s in line]
+    first = max(0, math.floor((min(t for _, t in syls) - offset) / spb + 1e-9))
+    last = max(0, math.floor((max(t for _, t in syls) - offset) / spb + 1e-9))
+    first_bar = first // BEATS_PER_BAR
+    count = (last - first_bar * BEATS_PER_BAR) // BEATS_PER_BAR * BEATS_PER_BAR + BEATS_PER_BAR
+    voices, crowded, error = [], 0, 0.0
+    for layer in layers_of(lines):
+        beats, c, e = place_layer([s for line in layer for s in line], offset, bpm, first_bar, count)
+        voices.append(beats)
+        crowded, error = crowded + c, error + e
+    total = max(len(v) for v in voices)
+    total += -total % BEATS_PER_BAR
+    out, doubled = [], 0
+    for i in range(total):
+        filled = [v[i] for v in voices if i < len(v) and any(v[i])]
+        beat = {"slots": filled[0] if filled else [None]}
+        if len(filled) > 1:
+            beat["over"] = [{"slots": x} for x in filled[1:]]
+            doubled += 1
+        out.append(beat)
+    return out, first_bar, crowded, error / len(syls), doubled
+
+
+def place(syls: list, offset: float, bpm: float):
+    """One voice only: (beats, startBar, crowded, mean snap error seconds)."""
+    line = Line(syls)
+    line.start, line.end = syls[0][1], syls[-1][1]
+    return place_lines([line], offset, bpm)[:4]
 
 
 def fold_offset(offset: float, bpm: float, start_bar: int):
@@ -274,13 +331,13 @@ def fold_offset(offset: float, bpm: float, start_bar: int):
 
 # ---------- the song ----------
 
-def build_song(title, bpm, offset, beat_name, syls):
-    beats, start_bar, crowded, error = place(syls, offset, bpm)
+def build_song(title, bpm, offset, beat_name, lines):
+    beats, start_bar, crowded, error, doubled = place_lines(lines, offset, bpm)
     offset, start_bar = fold_offset(offset, bpm, start_bar)
     song = {"version": 1, "title": title, "beat": beat_name, "bpm": bpm, "offset": round(offset, 4),
             "startBar": start_bar, "cue": None, "markers": [], "rests": [], "rhymeColors": [], "singers": [],
             "beatsPerRow": 8, "beats": beats}
-    return song, crowded, error
+    return song, crowded, error, doubled
 
 
 def create_files(title, song_fn, audio: Path, folder: Path):
@@ -300,7 +357,7 @@ def create_files(title, song_fn, audio: Path, folder: Path):
 
 def clean_title(title) -> str:
     """The video title without its #hashtags and @mentions."""
-    return re.sub(r"\s+", " ", re.sub(r"[#@]\S+", " ", title or "")).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[#@][\w.]+", " ", title or "")).strip()
 
 
 def run(args) -> str:
@@ -347,12 +404,13 @@ def run(args) -> str:
         holder = {}
 
         def make(beat_name):
-            holder["song"], holder["crowded"], holder["error"] = build_song(title, bpm, offset, beat_name, syls)
+            holder["song"], holder["crowded"], holder["error"], holder["doubled"] = build_song(
+                title, bpm, offset, beat_name, lines)
             return holder["song"]
 
         song_id, path, beat = create_files(title, make, audio, folder)
     song = holder["song"]
-    filled = sum(1 for b in song["beats"] for s in b["slots"] if s)
+    filled = sum(1 for b in song["beats"] for voice in [b, *b.get("over", [])] for s in voice["slots"] if s)
     slot_counts = {}
     for b in song["beats"]:
         if any(b["slots"]):
@@ -361,6 +419,7 @@ def run(args) -> str:
         f"BPM：{bpm}（{bpm_from}）",
         f"offset：{song['offset']} 秒、startBar {song['startBar']}（{offset_from}）",
         f"句數：{len(lines)}　字數：{filled}　擠在同一格放不下、被推到鄰格的字：{holder['crowded']}",
+        f"疊成兩層（兩句字幕時間重疊）的拍數：{holder['doubled']}",
         f"每拍小格數分佈：{dict(sorted(slot_counts.items()))}　平均離原時間 {holder['error'] * 1000:.0f} 毫秒",
         f"歌檔：{path}",
         f"beat：{beat}",
