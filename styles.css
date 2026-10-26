@@ -841,19 +841,37 @@ body.painting .slot.rh:not(.hot) { opacity: 0.4; }
 .rhyme.on .rh-count { color: var(--accent-ink); }
 #rhyme-erase.on { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); }
 .rhyme-tip { color: var(--muted); font-size: 13px; }
-body.painting .rhyme-bar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: 8px 12px;
-  margin-left: -12px;
-  margin-right: -12px;
-  border-radius: 0 0 14px 14px;
-  background: rgba(8, 17, 22, 0.9);
+/* while marking, the palette leaves its place and floats on the left as a column; the grid
+   moves over so neither the palette nor the agent dot covers a row */
+body.painting .rhymes-bar, body.singing .singer-bar {
+  position: fixed;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 22;
+  width: 78px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  margin: 0;
+  padding: 10px 7px;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  border-radius: 16px;
+  background: rgba(8, 17, 22, 0.92);
   backdrop-filter: blur(10px);
-  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 0 0 1px var(--line), 0 16px 34px -14px rgba(0, 0, 0, 0.9);
 }
-body.painting.playing .rhyme-bar { top: 40px; }
+body.painting .rhymes-bar .label, body.singing .singer-bar .label { text-align: center; font-size: 11px; }
+body.painting .rhymes-bar .rhymes, body.singing .singer-bar .rhymes { flex-direction: column; flex-wrap: nowrap; }
+body.painting .rhymes-bar .rhyme, body.singing .singer-bar .rhyme { justify-content: flex-start; padding: 5px 7px; }
+body.painting .rhymes-bar .rhyme-tip, body.singing .singer-bar .rhyme-tip { display: none; }
+body.painting .rhymes-bar .btn, body.singing .singer-bar .btn { padding: 5px 4px; font-size: 12px; white-space: normal; line-height: 1.25; }
+body.singing .singer-bar .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+body.painting #grid, body.singing #grid { padding-left: 86px; }
+.bar-spacer { height: 0; }
 body.painting .grid .cell { cursor: crosshair; }
 body.painting .grid .slot:not(.rest):hover { outline: 1.5px dashed var(--text); outline-offset: -3px; border-radius: 6px; }
 
@@ -1047,3 +1065,5 @@ body.singing .grid .cell { cursor: crosshair; }
 .aw-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 4px; cursor: pointer; }
 .aw-sel { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .aw-sel b { color: var(--accent); font-weight: 500; }
+body.singing .singer-bar { width: 116px; }
+body.singing #grid { padding-left: 124px; }

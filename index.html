@@ -110,20 +110,22 @@
   </div>
 </section>
 
-<div class="rhyme-bar">
+<div class="rhyme-bar rhymes-bar" id="rhyme-bar">
   <span class="label">韻腳</span>
   <div id="rhymes" class="rhymes"></div>
   <button type="button" class="btn small ghost" id="rhyme-erase" title="拖過字＝取消標記">橡皮擦</button>
   <span id="rhyme-tip" class="rhyme-tip"></span>
   <button type="button" class="btn small" id="rhyme-done" hidden>結束標韻</button>
 </div>
-<div class="rhyme-bar singer-bar">
+<div class="bar-spacer" id="rhyme-spacer"></div>
+<div class="rhyme-bar singer-bar" id="singer-bar">
   <span class="label">演唱者</span>
   <div id="singers" class="rhymes"></div>
   <button type="button" class="btn small ghost" id="singer-erase" title="拖過格子＝不標是誰唱">清除</button>
   <span id="singer-tip" class="rhyme-tip"></span>
   <button type="button" class="btn small" id="singer-done" hidden>結束標演唱者</button>
 </div>
+<div class="bar-spacer" id="singer-spacer"></div>
 
 <main id="grid" class="grid" aria-label="格子"></main>
 

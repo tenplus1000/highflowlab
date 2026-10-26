@@ -766,7 +766,14 @@ drop.addEventListener('drop', (e) => {
 $('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? null : 'erase'));
 $('#rhyme-done').addEventListener('click', () => setPaint(null));
 
+// A palette floating on the left leaves a gap of its own height, so the page does not jump.
+function floatBar(bar, spacer, on) {
+  if (on && !spacer.style.height) spacer.style.height = `${bar.offsetHeight + 10}px`;
+  if (!on) spacer.style.height = '';
+}
+
 function setPaint(value) {
+  floatBar($('#rhyme-bar'), $('#rhyme-spacer'), value !== null);
   grid.paint = value;
   if (value !== null) { closeEditor(); if (grid.sing !== null) setSing(null); }
   document.body.classList.toggle('painting', value !== null);
@@ -777,6 +784,7 @@ function setPaint(value) {
     : value === 'erase'
       ? '拖過字＝拿掉它所有的組 · Esc 結束'
       : `拖過字＝加進 ${rhymeName(value)} 組（連著拖＝多押；在別組的字也可以再加）· 從已在這組的字開始拖＝拿出這組 · 1–9 換組、N 新的一組、0 橡皮擦 · Esc 結束`;
+  placeDot();
   for (const el of grid.root.querySelectorAll('.slot.rh')) el.classList.remove('hot');
   if (Number.isInteger(value)) {
     for (const [i, beat] of song.beats.entries()) {
@@ -877,7 +885,7 @@ function setRhymeColor(n, c) {
 document.addEventListener('pointerdown', (e) => {
   if (!colorPop.hidden && !e.target.closest('#color-pop, .rh-dot')) closeColors();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !colorPop.hidden) closeColors(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !colorPop.hidden) { e.stopImmediatePropagation(); closeColors(); } });
 
 // Drag a group onto another one's place to reorder: it takes that letter and colour, the
 // groups in between shift over by one. Dragging the new (empty) group in puts an empty group there.
@@ -946,6 +954,7 @@ $('#singer-erase').addEventListener('click', () => setSing(grid.sing === 'erase'
 $('#singer-done').addEventListener('click', () => setSing(null));
 
 function setSing(value) {
+  floatBar($('#singer-bar'), $('#singer-spacer'), value !== null);
   grid.sing = value;
   if (value !== null) { closeEditor(); if (grid.paint !== null) setPaint(null); }
   document.body.classList.toggle('singing', value !== null);
@@ -956,6 +965,7 @@ function setSing(value) {
     : value === 'erase'
       ? '拖過格子＝不標是誰唱 · Esc 結束'
       : `拖過格子＝${song.singers[value]?.name || ''} 唱 · 從已經是他唱的格子開始拖＝取消 · Esc 結束`;
+  placeDot();
   for (const el of grid.root.querySelectorAll('.cell.sung')) {
     el.classList.toggle('hot-who', Number.isInteger(value) && song.beats[Number(el.dataset.beat)]?.by === value);
   }
@@ -1063,7 +1073,7 @@ function openSinger(n, chip) {
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') { e.preventDefault(); save(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeSinger(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSinger(); }
   });
   actions.append(cancel, ok);
   singerPop.append(head, input, grid_, actions);
@@ -1460,9 +1470,8 @@ function placeDot() {
     }
     if (!row) return;
     const r = row.getBoundingClientRect();
-    const g = $('#grid').getBoundingClientRect();
     const dot = $('#agent-dot');   // (also called from early in the page's start)
-    dot.style.left = `${Math.max(12, g.left - 12) + window.scrollX}px`;
+    dot.style.left = `${Math.max(12, r.left - 12) + window.scrollX}px`;
     dot.style.top = `${r.top + r.height / 2 + window.scrollY}px`;
   });
 }
