@@ -882,7 +882,7 @@ body.painting .rhymes-bar .rhyme, body.singing .singer-bar .rhyme { justify-cont
 body.painting .rhymes-bar .rhyme-tip, body.singing .singer-bar .rhyme-tip { display: none; }
 body.painting .rhymes-bar .btn, body.singing .singer-bar .btn { padding: 5px 4px; font-size: 12px; white-space: normal; line-height: 1.25; }
 body.singing .singer-bar .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-body.painting #grid, body.singing #grid { padding-left: 86px; }
+
 .bar-spacer { height: 0; }
 body.painting:not(.paint-idle) .grid .cell { cursor: crosshair; }
 body.paint-idle .slot.rh:not(.hot) { opacity: 1; }
@@ -1083,7 +1083,6 @@ body.singing .grid .cell { cursor: crosshair; }
 .aw-sel { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .aw-sel b { color: var(--accent); font-weight: 500; }
 body.singing .singer-bar { width: 116px; }
-body.singing #grid { padding-left: 124px; }
 
 /* ---------- magic number ---------- */
 
@@ -1157,22 +1156,25 @@ body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
   position: fixed;
   z-index: 24;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 64px;
+  padding: 6px 5px;
   border-radius: 14px;
   background: rgba(15, 28, 34, 0.94);
   backdrop-filter: blur(10px);
   box-shadow: 0 0 0 1px var(--line), 0 14px 30px -14px rgba(0, 0, 0, 0.9);
 }
-.dock-grip { cursor: move; color: var(--faint); padding: 0 4px; user-select: none; touch-action: none; letter-spacing: -2px; }
+.dock-grip { cursor: move; color: var(--faint); padding: 0 0 2px; text-align: center; user-select: none; touch-action: none; letter-spacing: 1px; }
 .dock button {
   border: 0;
   border-radius: 9px;
-  padding: 5px 10px;
+  padding: 6px 2px;
   background: transparent;
   color: var(--muted);
-  font: 600 13px var(--font);
+  font: 600 12px var(--font);
+  white-space: nowrap;
   cursor: pointer;
 }
 .dock button:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }

@@ -2046,12 +2046,14 @@ function placeDock(x, y) {
 {
   let at = null;
   try { at = JSON.parse(localStorage.getItem(DOCK_KEY)); } catch { /* none */ }
-  placeDock(at?.[0] ?? 16, at?.[1] ?? window.innerHeight - 60);
+  placeDock(at?.[0] ?? 8, at?.[1] ?? 150);
+  requestAnimationFrame(keepClear);
 }
 window.addEventListener('resize', () => {
   const r = dock.getBoundingClientRect();
   placeDock(r.left, r.top);
   for (const bar of [$('#rhyme-bar'), $('#singer-bar')]) if (bar.style.left) placeFloat(bar);
+  keepClear();
 });
 
 dock.querySelector('.dock-grip').addEventListener('pointerdown', (e) => {
@@ -2064,6 +2066,7 @@ dock.querySelector('.dock-grip').addEventListener('pointerdown', (e) => {
     try { localStorage.setItem(DOCK_KEY, JSON.stringify(at)); } catch { /* no storage */ }
     if (paintOpen) placeFloat($('#rhyme-bar'));
     if (grid.sing !== null) placeFloat($('#singer-bar'));
+    keepClear();
   };
   const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointermove', move);
@@ -2072,29 +2075,37 @@ dock.querySelector('.dock-grip').addEventListener('pointerdown', (e) => {
 
 // a marking palette opens beside the dock: above it when the dock is low, below when high;
 // the grid moves over only when the palette sits over the rows' left edge
+// a marking palette opens beside the (upright) dock: to its right, or to its left when the
+// dock is near the right edge
 function placeFloat(bar) {
   const d = $('#dock').getBoundingClientRect();
   bar.style.transform = 'none';
-  bar.style.left = `${Math.min(d.left, window.innerWidth - bar.offsetWidth - 4)}px`;
-  if (d.top > window.innerHeight / 2) {
-    bar.style.top = 'auto';
-    bar.style.bottom = `${window.innerHeight - d.top + 8}px`;
-    bar.style.maxHeight = `${d.top - 16}px`;
-  } else {
-    bar.style.bottom = 'auto';
-    bar.style.top = `${d.bottom + 8}px`;
-    bar.style.maxHeight = `${window.innerHeight - d.bottom - 16}px`;
-  }
-  const b = bar.getBoundingClientRect();
-  const row = document.querySelector('#grid .row');
-  const rowLeft = row ? row.getBoundingClientRect().left - (parseFloat(getComputedStyle($('#grid')).paddingLeft) || 0) : 0;
-  $('#grid').style.paddingLeft = b.left < rowLeft + 60 ? `${Math.max(0, b.right - rowLeft + 10)}px` : '0px';
-  placeDot();
+  bar.style.bottom = 'auto';
+  const right = d.right + 6;
+  bar.style.left = `${right + bar.offsetWidth < window.innerWidth - 4 ? right : Math.max(4, d.left - 6 - bar.offsetWidth)}px`;
+  bar.style.maxHeight = `${window.innerHeight - 16}px`;
+  bar.style.top = `${Math.min(Math.max(8, d.top), window.innerHeight - bar.offsetHeight - 8)}px`;
+  keepClear();
 }
 
 function clearFloat(bar) {
   for (const k of ['left', 'top', 'bottom', 'transform', 'maxHeight']) bar.style[k] = '';
-  $('#grid').style.paddingLeft = '';
+  requestAnimationFrame(keepClear);
+}
+
+// Whatever floats over the left edge of the rows (the dock, an open palette) pushes the rows
+// over by its width, so it never covers words.
+function keepClear() {
+  const g = $('#grid');
+  const left = g.getBoundingClientRect().left;
+  let edge = 0;
+  for (const el of [$('#dock'), $('#rhyme-bar'), $('#singer-bar')]) {
+    if (el.style.position === 'static' || getComputedStyle(el).position !== 'fixed') continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.left > left + 120) continue;
+    edge = Math.max(edge, r.right - left + 34);   // and room for the agent dot beside it
+  }
+  g.style.paddingLeft = `${Math.max(0, edge)}px`;
   placeDot();
 }
 
