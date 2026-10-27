@@ -49,12 +49,14 @@
 
     <div class="field">
       <span class="label">BPM</span>
-      <div class="stepper">
-        <button type="button" id="bpm-down" class="step" aria-label="慢一點">−</button>
-        <input id="bpm" inputmode="decimal" autocomplete="off" aria-label="BPM">
-        <button type="button" id="bpm-up" class="step" aria-label="快一點">+</button>
+      <div class="bpm-row">
+        <div class="stepper">
+          <button type="button" id="bpm-down" class="step" aria-label="慢一點">−</button>
+          <input id="bpm" inputmode="decimal" autocomplete="off" aria-label="BPM">
+          <button type="button" id="bpm-up" class="step" aria-label="快一點">+</button>
+        </div>
+        <button type="button" class="btn small ghost bpm-detect" id="bpm-detect" title="從 beat 的聲音偵測 BPM">偵測</button>
       </div>
-      <button type="button" class="btn small ghost bpm-detect" id="bpm-detect" title="從 beat 的聲音偵測 BPM">偵測</button>
     </div>
 
     <div class="field">

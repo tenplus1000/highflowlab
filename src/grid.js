@@ -319,11 +319,17 @@ export class Grid {
     return cell;
   }
 
+  // Beats per row on screen: the song's choice, or fewer when the window is too narrow for it
+  // (the song itself keeps its setting).
+  beatsPerRow() {
+    return Math.min(this.song.beatsPerRow, this.maxRowBeats || Infinity);
+  }
+
   render(song) {
     this.song = song;
     this.cells = [];
     this.restEls = [];
-    const barsPerRow = song.beatsPerRow / BEATS_PER_BAR;
+    const barsPerRow = this.beatsPerRow() / BEATS_PER_BAR;
     const frag = document.createDocumentFragment();
     for (const seg of segments(song)) {
       if (seg.type === 'rest') {

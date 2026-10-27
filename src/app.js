@@ -1495,7 +1495,7 @@ function loop() {
 }
 
 function follow(beat) {
-  const row = Math.floor(beat / song.beatsPerRow);
+  const row = Math.floor(beat / grid.beatsPerRow());
   if (row === lastRow) return;
   lastRow = row;
   placeDot();
@@ -2026,6 +2026,22 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') statusMenu.hidden = true; });
 
+// ---------- narrow windows ----------
+// Under 700px (a room's side panel, a phone) the dock is a bottom bar; under 760px a row shows
+// at most four beats. Both only change the screen, not the song.
+
+const narrow = window.matchMedia('(max-width: 700px)');
+const roomy = window.matchMedia('(max-width: 760px)');
+function fitWidth() {
+  const want = roomy.matches ? 4 : 0;
+  if ((grid.maxRowBeats || 0) !== want) { grid.maxRowBeats = want; renderGrid(); }
+  for (const bar of [$('#rhyme-bar'), $('#singer-bar')]) if (bar.style.left) placeFloat(bar);
+  keepClear();
+}
+narrow.addEventListener('change', fitWidth);
+roomy.addEventListener('change', fitWidth);
+grid.maxRowBeats = roomy.matches ? 4 : 0;
+
 // ---------- the dock ----------
 // A toolbar that stays where you drag it. The palettes for marking open next to it, so marking
 // rhymes or adding a label never sends you back up the page.
@@ -2079,6 +2095,16 @@ dock.querySelector('.dock-grip').addEventListener('pointerdown', (e) => {
 // dock is near the right edge
 function placeFloat(bar) {
   const d = $('#dock').getBoundingClientRect();
+  if (narrow.matches) {
+    // the dock is a bar along the bottom: the palette stands at the left, above it
+    bar.style.transform = 'none';
+    bar.style.left = '6px';
+    bar.style.top = 'auto';
+    bar.style.bottom = `${window.innerHeight - d.top + 6}px`;
+    bar.style.maxHeight = `${d.top - 70}px`;
+    keepClear();
+    return;
+  }
   bar.style.transform = 'none';
   bar.style.bottom = 'auto';
   const right = d.right + 6;
@@ -2096,16 +2122,15 @@ function clearFloat(bar) {
 // Whatever floats over the left edge of the rows (the dock, an open palette) pushes the rows
 // over by its width, so it never covers words.
 function keepClear() {
-  const g = $('#grid');
-  const left = g.getBoundingClientRect().left;
   let edge = 0;
-  for (const el of [$('#dock'), $('#rhyme-bar'), $('#singer-bar')]) {
-    if (el.style.position === 'static' || getComputedStyle(el).position !== 'fixed') continue;
+  for (const el of narrow.matches ? [$('#rhyme-bar'), $('#singer-bar')] : [$('#dock'), $('#rhyme-bar'), $('#singer-bar')]) {
+    if (getComputedStyle(el).position !== 'fixed') continue;
     const r = el.getBoundingClientRect();
-    if (!r.width || r.left > left + 120) continue;
-    edge = Math.max(edge, r.right - left + 34);   // and room for the agent dot beside it
+    if (!r.width || r.left > 120) continue;
+    edge = Math.max(edge, r.right + 34);   // and room for the agent dot beside it
   }
-  g.style.paddingLeft = `${Math.max(0, edge)}px`;
+  document.body.style.paddingLeft = edge ? `${edge}px` : '';
+  $('#grid').style.paddingLeft = '';
   placeDot();
 }
 

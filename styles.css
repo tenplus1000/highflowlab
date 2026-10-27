@@ -1179,3 +1179,44 @@ body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
 }
 .dock button:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .dock button.on { background: var(--accent); color: var(--accent-ink); }
+
+.bpm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- narrow windows (a room's side panel, a phone) ---------- */
+
+@media (max-width: 700px) {
+  body { padding: 0 10px 70px; }
+  .top { gap: 10px; padding: 14px 0 12px; }
+  .top-actions { flex-wrap: wrap; }
+  .panel { padding: 14px; border-radius: 16px; }
+  .transport { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+  .mix-row { gap: 8px; min-width: 0; }
+  .mix-row input[type="range"] { min-width: 0; width: 100%; }
+  .play { width: 52px; height: 52px; }
+  .wave { height: 120px; }
+  .track-foot, .sel-bar, .view-tools { gap: 8px; }
+  .grid-foot { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .foot-gap { display: none; }
+  .rhyme-bar { gap: 6px; }
+  .rhyme-tip { flex-basis: 100%; }
+  /* the dock becomes a bar along the bottom */
+  .dock {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: auto;
+    flex-direction: row;
+    justify-content: space-around;
+    border-radius: 14px 14px 0 0;
+    padding: 6px;
+  }
+  .dock-grip { display: none; }
+  .dock button { padding: 8px 4px; flex: 1; }
+  .editor, .magic, .color-pop, .agent-win { max-width: calc(100vw - 16px); }
+  .mini-pos { min-width: 0; }
+  .stepper { gap: 4px; }
+  .stepper input { width: 58px; font-size: 18px; }
+  .step { width: 30px; }
+  .seg button { min-width: 40px; }
+}
