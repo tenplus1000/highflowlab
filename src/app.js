@@ -17,6 +17,7 @@ const browserSong = loadSong();
 let song = browserSong || newSong({ bpm: 90, bars: 8 });
 
 const files = new SongFiles({
+  onGone: () => toast('這首歌的檔案改名或移走了，沒有存：從「歌曲」清單重新打開它'),
   onRemote: (remote, { conflict }) => {
     // the file changed under us: take it, and keep what was on screen one Ctrl+Z away
     noteEdit(conflict ? 'conflict' : 'file-changed');
@@ -659,7 +660,35 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 // ---------- controls ----------
 
-$('#title').addEventListener('input', (e) => { song.title = e.target.value; persist(); });
+$('#title').addEventListener('input', (e) => {
+  song.title = e.target.value;
+  persist();
+  clearTimeout(renameTimer);
+  renameTimer = setTimeout(renameToTitle, 1500);
+});
+$('#title').addEventListener('change', () => { clearTimeout(renameTimer); renameToTitle(); });
+
+// The song's file (and so the tab's address) follows its title, once you stop typing it.
+let renameTimer = 0;
+async function renameToTitle() {
+  if (!files.on || !song.title.trim()) return;
+  await files.flush();
+  try {
+    const r = await fetch(`/api/songs/${encodeURIComponent(files.id)}/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: song.title }),
+    });
+    const out = await r.json();
+    if (!r.ok || out.id === files.id) return;
+    files.id = out.id;
+    files.version = out.version;
+    SongFiles.remember(out.id);
+    history.replaceState(null, '', songUrl(out.id));
+    document.title = `${song.title} · highflowlab`;
+    toast(`檔名改成「${out.id}」`);
+  } catch { /* the server will take the title at the next try */ }
+}
 
 function setBpm(v) {
   const bpm = Math.min(300, Math.max(30, Number(v)));
@@ -1856,7 +1885,8 @@ async function connectFiles() {
   let id = asked && list.some((s) => s.id === asked) ? asked : SongFiles.current();
   let moved = false;
   if (!id || !list.some((s) => s.id === id)) {
-    if (browserSong) {
+    // a song kept only in this browser moves into a file the first time, when there are none yet
+    if (browserSong && !list.length) {
       id = (await files.create(song.title || '未命名', song)).id;
       moved = true;
     } else if (list.length) {

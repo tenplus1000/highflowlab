@@ -82,9 +82,11 @@ def _write(path: Path, song: dict) -> str:
 
 
 def write(song_id: str, song: dict, base: str):
-    """Save over `base`. Returns ("ok", version) or ("conflict", {song, version})."""
+    """Save over `base`. Returns ("ok", version), ("conflict", {song, version}) or ("missing", None)."""
     path = song_path(song_id)
-    if path.is_file() and version(path) != base:
+    if not path.is_file():
+        return "missing", None          # renamed or moved away: a save never brings it back
+    if version(path) != base:
         return "conflict", read(song_id)
     out = _write(path, song)
     keep_version(song_id, path)
@@ -110,6 +112,35 @@ def create(title: str, song: dict) -> dict:
         song_id = f"{stem}-{n}"
         n += 1
     return {"id": song_id, "version": _write(song_path(song_id), song)}
+
+
+def free_id(title: str, keep: str = "") -> str:
+    """The name a song titled `title` gets: its title made safe, with -2, -3… when taken."""
+    stem = BAD.sub("_", (title or "").strip()).strip(" .")[:70] or "未命名"
+    song_id, n = stem, 2
+    while song_id != keep and (song_path(song_id).exists() or beat_path(song_id)):
+        song_id, n = f"{stem}-{n}", n + 1
+    return song_id
+
+
+def rename(song_id: str, title: str) -> dict:
+    """Give a song the name of its title: the song file, its beat, its saved versions and its
+    edit log all move. Returns {"id", "version"} (the same id when nothing had to move)."""
+    old = song_path(song_id)
+    if not old.is_file():
+        raise ValueError("no such song")
+    new_id = free_id(title, keep=song_id)
+    if new_id == song_id:
+        return {"id": song_id, "version": version(old)}
+    beat = beat_path(song_id)
+    os.replace(old, song_path(new_id))
+    if beat:
+        os.replace(beat, beat.with_name(f"{new_id}{beat.suffix}"))
+    for sub, suffix in ((".versions", ""), (".edits", ".jsonl")):
+        src = folder() / sub / f"{song_id}{suffix}"
+        if src.exists() and not (folder() / sub / f"{new_id}{suffix}").exists():
+            os.replace(src, folder() / sub / f"{new_id}{suffix}")
+    return {"id": new_id, "version": version(song_path(new_id))}
 
 
 def beat_path(song_id: str):

@@ -9,8 +9,9 @@ const SAVE_MS = 300;
 const enc = (id) => encodeURIComponent(id);
 
 export class SongFiles {
-  constructor({ onRemote }) {
-    this.onRemote = onRemote;   // (song, { conflict }) when the file holds something newer
+  constructor({ onRemote, onGone }) {
+    this.onRemote = onRemote;
+    this.onGone = onGone;   // () when the file is no longer there (renamed elsewhere)   // (song, { conflict }) when the file holds something newer
     this.id = null;
     this.version = null;
     this.pending = null;        // song waiting to be written
@@ -84,6 +85,8 @@ export class SongFiles {
           this.onRemote(out.song, { conflict: true });
         } else if (r.ok) {
           this.version = out.version;
+        } else if (r.status === 404) {
+          this.onGone?.();                      // renamed or moved away: do not write it back
         } else {
           this.pending = this.pending || text;   // try again with the next change
         }

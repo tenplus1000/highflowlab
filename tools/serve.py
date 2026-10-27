@@ -11,6 +11,7 @@
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
+    POST /api/songs/<id>/rename     {"title"} → {"id", "version"}                (file, beat, versions, log follow)
     GET  /api/bundle/<id>           → the song and its beat in one .hfl (a zip)
     POST /api/bundle?name=<file>    a .hfl → {"id", "version", "beat"}           (a new song, never over one)
     POST /api/edits                 one edit (kind, bars before and after) → <songs folder>/.edits/<song>.jsonl
@@ -142,6 +143,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 status, out = songs.write(parts[2], body["song"], str(body.get("base") or ""))
                 if status == "ok":
                     self.send_json(200, {"version": out})
+                elif status == "missing":
+                    self.send_json(404, {"error": "no such song"})
                 else:
                     self.send_json(409, out)
                 return
@@ -206,6 +209,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self.body_json()
         except (ValueError, json.JSONDecodeError):
             self.send_json(400, {"ok": False, "error": "看不懂的請求"})
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "songs"] and parts[3] == "rename":
+            try:
+                self.send_json(200, songs.rename(parts[2], str(body.get("title") or "")))
+            except (ValueError, OSError) as error:
+                self.send_json(400, {"error": str(error)})
             return
         if parts == ["api", "songs"]:
             if not isinstance(body.get("song"), dict):
