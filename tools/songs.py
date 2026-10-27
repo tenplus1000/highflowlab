@@ -61,7 +61,8 @@ def listing() -> list:
         except (OSError, json.JSONDecodeError):
             song = {}
         out.append({"id": song_id, "title": song.get("title") or song_id, "bpm": song.get("bpm"),
-                    "beat": song.get("beat") or "", "changed": path.stat().st_mtime})
+                    "beat": song.get("beat") or "", "status": song.get("status") or "",
+                    "changed": path.stat().st_mtime})
     return sorted(out, key=lambda s: -s["changed"])
 
 

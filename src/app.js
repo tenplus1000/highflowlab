@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats,
+  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -599,6 +599,7 @@ function changed(structure = true, save = true) {
 
 function syncControls() {
   $('#title').value = song.title;
+  syncStatus();
   $('#bpm').value = fmt(song.bpm);
   for (const b of document.querySelectorAll('#rows button')) b.classList.toggle('on', Number(b.dataset.n) === song.beatsPerRow);
   const sixteenth = secPerBeat(song) / 4;
@@ -1864,6 +1865,50 @@ async function connectFiles() {
   if (moved) toast(`這首歌搬進檔案了：${id}.hfl.json`);
 }
 
+// ---------- where the song is (status) ----------
+
+const statusMenu = $('#status-menu');
+
+function syncStatus() {
+  const st = STATUSES.find((x) => x.key === song.status);
+  const b = $('#status');
+  b.textContent = st ? st.name : '標狀態';
+  b.className = `status-btn${st ? ` set st-${st.key}` : ''}`;
+  b.title = st ? `${st.name}：${st.note}（點一下改）` : '這首歌做到哪了';
+}
+
+$('#status').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!statusMenu.hidden) { statusMenu.hidden = true; return; }
+  statusMenu.replaceChildren();
+  for (const st of [...STATUSES, { key: '', name: '不標', note: '拿掉狀態' }]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `menu-item${(song.status || '') === st.key ? ' on' : ''}`;
+    b.innerHTML = '<span class="mi-title"></span><span class="mi-meta"></span>';
+    b.querySelector('.mi-title').textContent = st.name;
+    b.querySelector('.mi-meta').textContent = st.note;
+    b.addEventListener('click', () => {
+      statusMenu.hidden = true;
+      if ((song.status || '') === st.key) return;
+      remember('status', { status: st.key });
+      song = { ...song, status: st.key };
+      syncStatus();
+      changed(false);
+      toast(st.key ? `狀態：${st.name}` : '拿掉狀態了');
+    });
+    statusMenu.append(b);
+  }
+  const r = $('#status').getBoundingClientRect();
+  statusMenu.hidden = false;
+  statusMenu.style.left = `${Math.min(r.left, window.innerWidth - statusMenu.offsetWidth - 8) + window.scrollX}px`;
+  statusMenu.style.top = `${r.bottom + window.scrollY + 8}px`;
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!statusMenu.hidden && !e.target.closest('#status-menu, #status')) statusMenu.hidden = true;
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') statusMenu.hidden = true; });
+
 // ---------- the song menu ----------
 
 const songMenu = $('#song-menu');
@@ -1895,6 +1940,13 @@ function syncSongMenu(list, id) {
     b.innerHTML = '<span class="mi-title"></span><span class="mi-meta"></span>';
     b.querySelector('.mi-title').textContent = s.title || s.id;
     b.querySelector('.mi-meta').textContent = [s.bpm ? `${s.bpm} BPM` : '', when].filter(Boolean).join(' · ');
+    const st = STATUSES.find((x) => x.key === s.status);
+    if (st) {
+      const tag = document.createElement('span');
+      tag.className = `mi-status st-${st.key}`;
+      tag.textContent = st.name;
+      b.querySelector('.mi-title').append(tag);
+    }
     b.addEventListener('click', (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;   // the browser opens a new tab
       e.preventDefault();

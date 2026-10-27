@@ -26,6 +26,7 @@
   </div>
   <button type="button" class="btn ghost songs-btn" id="songs" title="切換或新增歌">歌曲 ▾</button>
   <input id="title" class="title-input" placeholder="歌名" autocomplete="off" spellcheck="false">
+  <button type="button" class="status-btn" id="status" title="這首歌做到哪了">標狀態</button>
   <div class="top-actions">
     <button type="button" class="btn ghost" id="import" title="打開 .hfl（歌＋beat）或歌檔，開成新的一首（目前這首不會被動到）">開啟檔案</button>
     <button type="button" class="btn ghost" id="merge" title="把別人（或另一版）的同一首歌檔合併進來；兩邊都有詞的拍會變兩層">合併檔案</button>
@@ -155,6 +156,7 @@
 </section>
 
 <div id="song-menu" class="song-menu" hidden></div>
+<div id="status-menu" class="song-menu status-menu" hidden></div>
 <div id="magic" class="editor magic" hidden>
   <div class="ed-where">魔術數字</div>
   <input class="ed-text" id="magic-input" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="例如 442" aria-label="每格幾個字">

@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -386,4 +386,11 @@ test('the magic number regroups picked beats when digits match beats and add up 
   assert.match(regroupBeats(s, [0, 1, 2], [4, 4, 1]).error, /10 個字.*9/);
   assert.ok(regroupBeats(s, [0, 1], [9, 1]).error);
   assert.equal(show(s), '也_許有 | 天_我_會_走 | _到_海_邊 | YA');     // untouched
+});
+
+test('a song keeps its status; unknown or missing ones are not marked', () => {
+  assert.equal(normalizeSong({ status: 'demo' }).status, 'demo');
+  assert.equal(normalizeSong({ status: 'whatever' }).status, '');
+  assert.equal(normalizeSong({}).status, '');
+  assert.equal(STATUSES.length, 10);
 });
