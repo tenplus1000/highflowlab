@@ -1735,9 +1735,19 @@ async function sendToRoom(choice, text, selection) {
 
 // ---------- save / load files ----------
 
-$('#export').addEventListener('click', () => {
+// The copy to hand on is one .hfl: the song and its beat together. Without the local server
+// there is no beat file to pack, so it is the song alone (.hfl.json).
+$('#export').addEventListener('click', async () => {
   const name = (song.title || 'highflowlab').replace(/[\\/:*?"<>|]/g, '_');
-  download(`${name}.hfl.json`, JSON.stringify(song, null, 1));
+  if (!files.on) { download(`${name}.hfl.json`, JSON.stringify(song, null, 1)); return; }
+  await files.flush();
+  const a = document.createElement('a');
+  a.href = `/api/bundle/${encodeURIComponent(files.id)}`;
+  a.download = `${name}.hfl`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  toast(`下載 ${name}.hfl（歌＋beat 一包）`);
 });
 $('#import').addEventListener('click', () => $('#import-file').click());
 // A song file from disk becomes a new song of its own; the one open stays as it is.
@@ -1746,6 +1756,22 @@ $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
+  // a .hfl (zip: the song and its beat) goes to the server whole and comes back as a new song
+  const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    if (!files.on) { toast('.hfl 要用 tools/serve.py 開的頁面才打得開'); return; }
+    toast(`讀取 ${f.name}…`);
+    try {
+      const r = await fetch(`/api/bundle?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+      const out = await r.json();
+      if (!r.ok) { toast(out.error || '打不開這個檔案'); return; }
+      toast(`開成新的一首：${out.id}${out.beat ? '（含 beat）' : ''}`);
+      switchSong(out.id);
+    } catch (err) {
+      toast(`打不開：${err.message || err}`);
+    }
+    return;
+  }
   let opened;
   try {
     opened = normalizeSong(JSON.parse(await f.text()));

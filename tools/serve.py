@@ -11,6 +11,8 @@
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
+    GET  /api/bundle/<id>           → the song and its beat in one .hfl (a zip)
+    POST /api/bundle?name=<file>    a .hfl → {"id", "version", "beat"}           (a new song, never over one)
     POST /api/edits                 one edit (kind, bars before and after) → <songs folder>/.edits/<song>.jsonl
 """
 
@@ -18,8 +20,9 @@ import http.server
 import json
 import sys
 import time
+import zipfile
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
@@ -93,6 +96,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if len(parts) == 3 and parts[:2] == ["api", "beats"]:
             self.send_beat(parts[2])
             return
+        if len(parts) == 3 and parts[:2] == ["api", "bundle"]:
+            try:
+                data = songs.bundle(parts[2])
+            except ValueError as error:
+                self.send_json(404, {"error": str(error)})
+                return
+            title = (songs.read(parts[2])["song"].get("title") or parts[2]).strip() or parts[2]
+            name = songs.BAD.sub("_", title)[:80] + ".hfl"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", "attachment; filename=\"song.hfl\"; filename*=UTF-8''" + quote(name))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.startswith(("/data/", "/local.env", "/tools/", "/.git")):
             self.send_error(404)
             return
@@ -138,7 +156,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        parts, _ = self.route()
+        parts, query = self.route()
+        if parts == ["api", "bundle"]:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 1_500_000_000:
+                self.send_json(413, {"error": "檔案太大"})
+                return
+            name = (parse_qs(query).get("name") or [""])[0]
+            try:
+                made = songs.unbundle(self.rfile.read(length), Path(name).name.split(".")[0])
+            except (ValueError, KeyError, zipfile.BadZipFile, json.JSONDecodeError) as error:
+                self.send_json(400, {"error": f"這個檔案不是 highflowlab 的歌（{error}）"})
+                return
+            self.send_json(200, made)
+            return
         if parts == ["api", "edits"]:
             # what the writer changed, to learn from: one line per edit, per song
             length = int(self.headers.get("Content-Length") or 0)

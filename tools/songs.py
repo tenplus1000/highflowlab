@@ -12,12 +12,14 @@ was based on, and a write based on an older version is refused so nobody overwri
 they have not seen.
 """
 
+import io
 import json
 import os
 import re
 import shutil
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 import agent
@@ -143,3 +145,41 @@ def save_beat(song_id: str, name: str, stream, length: int) -> Path:
     if old and old != target:
         old.unlink(missing_ok=True)
     return target
+
+
+# ---------- a song and its beat in one file ----------
+# A .hfl is a zip: song.hfl.json, plus beat.<ext> when the song has a beat. Anyone with the file
+# gets the words, the grid and the music together.
+
+def bundle(song_id: str) -> bytes:
+    found = read(song_id)
+    if not found:
+        raise ValueError("no such song")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("song.hfl.json", json.dumps(found["song"], ensure_ascii=False, indent=1), zipfile.ZIP_DEFLATED)
+        beat = beat_path(song_id)
+        if beat:
+            z.write(beat, f"beat{beat.suffix.lower()}", zipfile.ZIP_STORED)   # audio does not shrink
+    return out.getvalue()
+
+
+def unbundle(data: bytes, fallback_title: str = "") -> dict:
+    """A .hfl → a new song (never over one); returns {"id", "version", "beat": bool}."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = z.namelist()
+        if "song.hfl.json" not in names:
+            raise ValueError("not a highflowlab file")
+        song = json.loads(z.read("song.hfl.json").decode("utf-8"))
+        if not isinstance(song, dict):
+            raise ValueError("not a highflowlab file")
+        made = create(str(song.get("title") or fallback_title), song)
+        beats = [n for n in names if n.startswith("beat.") and Path(n).suffix.lower() in BEAT_TYPES]
+        if beats:
+            info = z.getinfo(beats[0])
+            with z.open(beats[0]) as stream:
+                named = str(song.get("beat") or "")
+                name = named if Path(named).suffix.lower() == Path(beats[0]).suffix.lower() else beats[0]
+                save_beat(made["id"], name, stream, info.file_size)
+        made["beat"] = bool(beats)
+        return made

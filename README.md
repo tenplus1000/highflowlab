@@ -44,6 +44,10 @@ is `data/songs/` unless `local.env` says otherwise:
 HFL_SONGS_DIR=/path/to/your/songs
 ```
 
+**Hand a song on as one file.** 下載一包 saves a `.hfl`: a zip holding `song.hfl.json` and the
+beat (`beat.<ext>`). 開啟檔案 opens a `.hfl` (or a bare `.hfl.json`) as a new song, beat
+included; the song that was open is never written over.
+
 Every edit made on the page is also logged next to the songs, in `<folder>/.edits/<name>.jsonl`:
 what kind of edit (typing, a magic number and its digits, a syllable stepped, the agent…), the
 beats it changed, and the bars around them before and after. And each save keeps a copy of the
