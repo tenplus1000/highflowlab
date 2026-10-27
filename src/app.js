@@ -10,6 +10,7 @@ import { WaveView, SNAPS } from './wave.js';
 import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS, singerColor } from './grid.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
+import { makeMixer } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -77,7 +78,9 @@ const grid = new Grid($('#grid'), {
       anchor = i;
       closeEditor();
     } else if (editor.isOpen && editor.i === i) {
-      // a click on the beat already open (say the third of a quick triple) leaves it open
+      // a click on the open beat closes it; one right after it opened (the end of a quick
+      // double or triple click) leaves it open
+      if (performance.now() - (editor.openedAt || 0) > 700) { closeEditor(); grid.select(i); }
     } else {
       picked = new Set([i]);
       anchor = i;
@@ -90,7 +93,9 @@ const grid = new Grid($('#grid'), {
   onCue: (i) => setCue(gridToTrack(i)),
   // a quick double click or a right click opens the beat; clicking again later only picks it,
   // so tapping along while the song plays never opens anything
-  onOpen: (i) => {
+  // a right click or a double click opens the beat; a right click on the open one closes it
+  onOpen: (i, how) => {
+    if (how === 'context' && editor.isOpen && editor.i === i) { closeEditor(); grid.select(i); return; }
     picked = new Set([i]);
     anchor = i;
     syncPicked();
@@ -155,6 +160,16 @@ const grid = new Grid($('#grid'), {
     slots[k] = next;
     song.beats[i] = { ...song.beats[i], slots };
     return true;
+  },
+  // the eyedropper: a syllable's group becomes the one being marked (pressing it again with a
+  // syllable in several groups goes round them)
+  onPickGroup: (groups) => {
+    if (!groups.length) { toast('這個字還沒有組'); return; }
+    const k = groups.indexOf(grid.paint === 'pick' ? lastPicked : grid.paint);
+    const g = groups[(k + 1) % groups.length];
+    lastPicked = g;
+    setPaint(g);
+    toast(`吸到 ${rhymeName(g)} 組${groups.length > 1 ? `（這個字在 ${groups.map(rhymeName).join('、')} 組，再吸一次換下一組）` : ''}`);
   },
   onSing: (i, value, phase) => {
     if (phase === 'end') { changed(false); return true; }
@@ -349,7 +364,7 @@ magicInput.addEventListener('keydown', (e) => {
 });
 $('#magic-open').addEventListener('click', openMagic);
 document.addEventListener('pointerdown', (e) => {
-  if (!magic.hidden && !e.target.closest('#magic, #magic-open')) magic.hidden = true;
+  if (!magic.hidden && !e.target.closest('#magic, #magic-open, #dock')) magic.hidden = true;
 });
 $('#slide-on').addEventListener('click', () => slide(1));
 
@@ -597,7 +612,7 @@ function closeEditor() {
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
-  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot, #magic') && picked.size) { picked = new Set(); syncPicked(); }
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot, #magic, #dock') && picked.size) { picked = new Set(); syncPicked(); }
 });
 
 // ---------- render & save ----------
@@ -706,6 +721,28 @@ $('#bpm').addEventListener('keydown', (e) => {
   }
 });
 $('#bpm-down').addEventListener('click', () => setBpm(song.bpm - 1));
+
+// The beat's tempo, found from its audio on the local server (a few seconds).
+async function detectBpm() {
+  if (!files.on) { toast('要用 tools/serve.py 開的頁面才能偵測 BPM'); return; }
+  const b = $('#bpm-detect');
+  b.disabled = true;
+  b.textContent = '偵測中…';
+  try {
+    const out = await (await fetch(`/api/beats/${encodeURIComponent(files.id)}/bpm`)).json();
+    if (out.error) { toast(`BPM：${out.error}`); return; }
+    if (Math.abs(out.bpm - song.bpm) < 0.01) { toast(`偵測到 ${fmt(out.bpm)} BPM，跟現在一樣（${out.note}）`); return; }
+    remember('bpm', { from: song.bpm, to: out.bpm });
+    setBpm(out.bpm);
+    toast(`偵測到 ${fmt(out.bpm)} BPM，已套用（${out.note}；Ctrl+Z 回到原本的）`);
+  } catch {
+    toast('BPM 偵測失敗');
+  } finally {
+    b.disabled = false;
+    b.textContent = '偵測';
+  }
+}
+$('#bpm-detect').addEventListener('click', detectBpm);
 $('#bpm-up').addEventListener('click', () => setBpm(song.bpm + 1));
 
 for (const n of ROW_CHOICES) {
@@ -907,7 +944,10 @@ async function takeFile(file, fresh = true) {
       if (bpm && bpm !== song.bpm) { song.bpm = bpm; toast(`從檔名讀到 ${bpm} BPM`); }
       saveBeat(file.name, file);
       song.beat = file.name;
-      files.putBeat(file).then((ok) => { if (files.on && !ok) toast('beat 沒存進歌的資料夾（伺服器沒接受）'); });
+      files.putBeat(file).then((ok) => {
+        if (files.on && !ok) { toast('beat 沒存進歌的資料夾（伺服器沒接受）'); return; }
+        if (ok && !bpm) detectBpm();   // no tempo in the name: listen for it
+      });
     }
     song = coverTrack(song, trackBars(song, buf.duration));   // the grid always spans the whole beat
     $('#track').classList.add('loaded');
@@ -938,6 +978,7 @@ drop.addEventListener('drop', (e) => {
 // The palette shows every group up to the highest one in use, plus one new group to start.
 
 $('#rhyme-erase').addEventListener('click', () => setPaint(grid.paint === 'erase' ? 'none' : 'erase'));
+$('#rhyme-pick').addEventListener('click', () => setPaint(grid.paint === 'pick' ? 'none' : 'pick'));
 $('#rhyme-done').addEventListener('click', () => setPaint(null));
 
 // A palette floating on the left leaves a gap of its own height, so the page does not jump.
@@ -948,11 +989,13 @@ function floatBar(bar, spacer, on) {
 
 // value: a group, 'erase', 'none' (palette out but cells click as usual), or null (palette back).
 let paintOpen = false;
+let lastPicked = null;   // the group the eyedropper took last
 const RECENT_KEY = 'highflowlab:rhymeRecent';
 let rhymeRecent = (() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } })();
 let rhymeMore = false;   // the groups not used lately, shown
 
 function setPaint(value) {
+  if (value === null && paintOpen) clearFloat($('#rhyme-bar'));
   paintOpen = value !== null;
   floatBar($('#rhyme-bar'), $('#rhyme-spacer'), paintOpen);
   grid.paint = value === 'none' ? null : value;
@@ -963,17 +1006,22 @@ function setPaint(value) {
   if (grid.paint !== null) { closeEditor(); if (grid.sing !== null) setSing(null); }
   if (!paintOpen) rhymeMore = false;
   document.body.classList.toggle('painting', paintOpen);
-  document.body.classList.toggle('paint-idle', value === 'none');
+  document.body.classList.toggle('paint-idle', value === 'none' || value === 'pick');
   $('#rhyme-erase').classList.toggle('on', value === 'erase');
+  $('#rhyme-pick').classList.toggle('on', value === 'pick');
   $('#rhyme-done').hidden = !paintOpen;
   $('#rhyme-tip').textContent = value === null
     ? '選一組顏色開始標 · 拖顏色到別組的位置＝換順序'
     : value === 'none'
       ? '不標：點格子照常選取、編輯 · 選一組再開始標'
+      : value === 'pick'
+        ? '吸管：點一個已經標過的字，就換成它那組（標韻時按住 Alt 點也一樣）· I 鍵'
       : value === 'erase'
       ? '拖過字＝拿掉它所有的組 · Esc 結束'
       : `拖過字＝加進 ${rhymeName(value)} 組（連著拖＝多押；在別組的字也可以再加）· 從已在這組的字開始拖＝拿出這組 · 1–9 換組、N 新的一組、0 橡皮擦 · Esc 結束`;
   placeDot();
+  if (paintOpen) requestAnimationFrame(() => placeFloat($('#rhyme-bar')));
+  syncDock();
   for (const el of grid.root.querySelectorAll('.slot.rh')) el.classList.remove('hot');
   if (Number.isInteger(value)) {
     for (const [i, beat] of song.beats.entries()) {
@@ -1072,7 +1120,10 @@ function openColors(n, chip) {
   reset.textContent = '用預設顏色';
   reset.disabled = !song.rhymeColors?.[n];
   reset.addEventListener('click', () => setRhymeColor(n, null));
-  colorPop.append(head, grid_, reset);
+  const mixHead = document.createElement('div');
+  mixHead.className = 'cp-head';
+  mixHead.textContent = '或自己調';
+  colorPop.append(head, grid_, mixHead, makeMixer(mine, (c) => setRhymeColor(n, c)), reset);
   colorPop.hidden = false;
   const r = chip.getBoundingClientRect();
   const w = colorPop.offsetWidth;
@@ -1169,6 +1220,7 @@ $('#singer-erase').addEventListener('click', () => setSing(grid.sing === 'erase'
 $('#singer-done').addEventListener('click', () => setSing(null));
 
 function setSing(value) {
+  if (value === null && grid.sing !== null) clearFloat($('#singer-bar'));
   floatBar($('#singer-bar'), $('#singer-spacer'), value !== null);
   grid.sing = value;
   if (value !== null) { closeEditor(); if (paintOpen) setPaint(null); }
@@ -1181,6 +1233,8 @@ function setSing(value) {
       ? '拖過格子＝不標是誰唱 · Esc 結束'
       : `拖過格子＝${song.singers[value]?.name || ''} 唱 · 從已經是他唱的格子開始拖＝取消 · Esc 結束`;
   placeDot();
+  if (value !== null) requestAnimationFrame(() => placeFloat($('#singer-bar')));
+  syncDock();
   for (const el of grid.root.querySelectorAll('.cell.sung')) {
     el.classList.toggle('hot-who', Number.isInteger(value) && song.beats[Number(el.dataset.beat)]?.by === value);
   }
@@ -1254,6 +1308,14 @@ function openSinger(n, chip) {
     grid_.append(b);
   }
   for (const x of swatches) x.classList.toggle('on', x.style.getPropertyValue('--c') === shown());
+  const mixHead = document.createElement('div');
+  mixHead.className = 'cp-head';
+  mixHead.textContent = '或自己調（調好按「用這個顏色」，再按完成）';
+  const mixer = makeMixer(shown(), (c) => {
+    color = c;
+    for (const x of swatches) x.classList.remove('on');
+    mixHead.textContent = `選了 ${c}，按完成存起來`;
+  });
   const actions = document.createElement('div');
   actions.className = 'sg-actions';
   if (!fresh) {
@@ -1291,7 +1353,7 @@ function openSinger(n, chip) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSinger(); }
   });
   actions.append(cancel, ok);
-  singerPop.append(head, input, grid_, actions);
+  singerPop.append(head, input, grid_, mixHead, mixer, actions);
   singerPop.hidden = false;
   const r = chip.getBoundingClientRect();
   const w = singerPop.offsetWidth;
@@ -1452,6 +1514,7 @@ document.addEventListener('keydown', (e) => {
     const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit) { e.preventDefault(); setPaint(Math.min(Number(digit[2]) - 1, rhymeCount)); return; }
     if (e.code === 'KeyN') { e.preventDefault(); setPaint(rhymeCount); return; }
+    if (e.code === 'KeyI') { e.preventDefault(); setPaint(grid.paint === 'pick' ? 'none' : 'pick'); return; }
     if (e.code === 'Digit0' || e.code === 'Numpad0') { e.preventDefault(); setPaint('erase'); return; }
   }
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
@@ -1518,7 +1581,7 @@ document.addEventListener('keydown', (e) => {
       }
       return;
     }
-    if (code === 'Enter' || code === 'NumpadEnter') { e.preventDefault(); openEditor(i); return; }
+    if (code === 'Enter' || code === 'NumpadEnter' || code === 'F2') { e.preventDefault(); openEditor(i); return; }
     if (e.key === 'Escape') { picked = new Set(); grid.select(null); syncPicked(); return; }
   }
   if (e.code === 'Space' && !typing) {
@@ -1962,6 +2025,99 @@ document.addEventListener('pointerdown', (e) => {
   if (!statusMenu.hidden && !e.target.closest('#status-menu, #status')) statusMenu.hidden = true;
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') statusMenu.hidden = true; });
+
+// ---------- the dock ----------
+// A toolbar that stays where you drag it. The palettes for marking open next to it, so marking
+// rhymes or adding a label never sends you back up the page.
+
+const dock = $('#dock');
+const DOCK_KEY = 'highflowlab:dock';
+
+function placeDock(x, y) {
+  const w = dock.offsetWidth;
+  const h = dock.offsetHeight;
+  const left = Math.min(Math.max(4, x), window.innerWidth - w - 4);
+  const top = Math.min(Math.max(4, y), window.innerHeight - h - 4);
+  dock.style.left = `${left}px`;
+  dock.style.top = `${top}px`;
+  return [left, top];
+}
+
+{
+  let at = null;
+  try { at = JSON.parse(localStorage.getItem(DOCK_KEY)); } catch { /* none */ }
+  placeDock(at?.[0] ?? 16, at?.[1] ?? window.innerHeight - 60);
+}
+window.addEventListener('resize', () => {
+  const r = dock.getBoundingClientRect();
+  placeDock(r.left, r.top);
+  for (const bar of [$('#rhyme-bar'), $('#singer-bar')]) if (bar.style.left) placeFloat(bar);
+});
+
+dock.querySelector('.dock-grip').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const r = dock.getBoundingClientRect();
+  const dx = e.clientX - r.left;
+  const dy = e.clientY - r.top;
+  const move = (ev) => {
+    const at = placeDock(ev.clientX - dx, ev.clientY - dy);
+    try { localStorage.setItem(DOCK_KEY, JSON.stringify(at)); } catch { /* no storage */ }
+    if (paintOpen) placeFloat($('#rhyme-bar'));
+    if (grid.sing !== null) placeFloat($('#singer-bar'));
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+});
+
+// a marking palette opens beside the dock: above it when the dock is low, below when high;
+// the grid moves over only when the palette sits over the rows' left edge
+function placeFloat(bar) {
+  const d = $('#dock').getBoundingClientRect();
+  bar.style.transform = 'none';
+  bar.style.left = `${Math.min(d.left, window.innerWidth - bar.offsetWidth - 4)}px`;
+  if (d.top > window.innerHeight / 2) {
+    bar.style.top = 'auto';
+    bar.style.bottom = `${window.innerHeight - d.top + 8}px`;
+    bar.style.maxHeight = `${d.top - 16}px`;
+  } else {
+    bar.style.bottom = 'auto';
+    bar.style.top = `${d.bottom + 8}px`;
+    bar.style.maxHeight = `${window.innerHeight - d.bottom - 16}px`;
+  }
+  const b = bar.getBoundingClientRect();
+  const row = document.querySelector('#grid .row');
+  const rowLeft = row ? row.getBoundingClientRect().left - (parseFloat(getComputedStyle($('#grid')).paddingLeft) || 0) : 0;
+  $('#grid').style.paddingLeft = b.left < rowLeft + 60 ? `${Math.max(0, b.right - rowLeft + 10)}px` : '0px';
+  placeDot();
+}
+
+function clearFloat(bar) {
+  for (const k of ['left', 'top', 'bottom', 'transform', 'maxHeight']) bar.style[k] = '';
+  $('#grid').style.paddingLeft = '';
+  placeDot();
+}
+
+function syncDock() {   // (called from early in the page's start, before `dock` is set)
+  const d = $('#dock');
+  d.querySelector('[data-do="rhyme"]').classList.toggle('on', paintOpen);
+  d.querySelector('[data-do="singer"]').classList.toggle('on', grid.sing !== null);
+}
+
+dock.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-do]');
+  if (!b) return;
+  const what = b.dataset.do;
+  if (what === 'rhyme') setPaint(paintOpen ? null : 'none');
+  if (what === 'singer') {
+    if (grid.sing !== null) setSing(null);
+    else if (song.singers.length) setSing(0);
+    else openSinger(0, b);
+  }
+  if (what === 'label') $('#marker-add').click();
+  if (what === 'magic') openMagic();
+  if (what === 'cut') cutBeats('section');
+});
 
 // ---------- the song menu ----------
 

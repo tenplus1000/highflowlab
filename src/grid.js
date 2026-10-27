@@ -59,13 +59,14 @@ export function rhymeName(n) {
 }
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing, onOpen }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing, onOpen, onPickGroup }) {
     this.root = root;
+    this.onPickGroup = onPickGroup;
     this.onOpen = onOpen;
     this.onPaint = onPaint;
     this.onSing = onSing;
     this.sing = null;      // a singer (0, 1, …) or 'erase' while marking who sings; null otherwise
-    this.paint = null;     // a rhyme group (0, 1, …) or 'erase' while marking rhymes; null otherwise
+    this.paint = null;     // a rhyme group (0, 1, …), 'erase' or 'pick' while marking rhymes; null otherwise
     this.onMoveMarker = onMoveMarker;
     this.onTrace = onTrace;
     this.onDrop = onDrop;
@@ -121,7 +122,7 @@ export class Grid {
       const cell = e.target.closest('.cell');
       if (!cell || this.paint !== null || this.sing !== null) return;
       e.preventDefault();
-      this.onOpen(Number(cell.dataset.beat));
+      this.onOpen(Number(cell.dataset.beat), e.type === 'contextmenu' ? 'context' : 'click');
     };
     root.addEventListener('contextmenu', open);
   }
@@ -193,6 +194,8 @@ export class Grid {
     const first = at(e.clientX, e.clientY);
     if (!first) return;
     const tok = this.song.beats[first.i]?.slots[first.k];
+    // the eyedropper (or Alt): take the group of the syllable pressed instead of marking
+    if (this.paint === 'pick' || e.altKey) { this.onPickGroup?.(tok?.r || []); return; }
     const value = this.paint === 'erase' ? { mode: 'clear' }
       : { g: this.paint, mode: tok?.r?.includes(this.paint) ? 'remove' : 'add' };
     const done = new Set();
@@ -591,6 +594,7 @@ export class Editor {
     this.onMove = onMove;
     this.onClose = onClose;
     this.where = el.querySelector('.ed-where');
+    el.querySelector('.ed-close')?.addEventListener('click', () => this.onClose());
     this.input = el.querySelector('.ed-text');
     this.chips = el.querySelector('.ed-chips');
     this.i = null;
@@ -639,6 +643,13 @@ export class Editor {
       if (e.isComposing || this.composing || this.i === null) return;
       // e.code still names the key when an input method reports it as "Process" (keyCode 229)
       const code = e.code;
+      // Esc, F2 or Ctrl+Enter close the box (the beat stays picked); by e.code, so an input
+      // method being on does not swallow them
+      if (code === 'Escape' || code === 'F2' || ((code === 'Enter' || code === 'NumpadEnter') && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        this.onClose();
+        return;
+      }
       if (e.altKey && (code === 'ArrowLeft' || code === 'ArrowRight')) {
         e.preventDefault();
         this.onStep(this.i, code === 'ArrowLeft' ? -1 : 1);
@@ -685,6 +696,7 @@ export class Editor {
 
   open(i, beat, anchor, firstBar = 0) {
     this.i = i;
+    this.openedAt = performance.now();
     this.n = beat.slots.length;
     this.where.textContent = `第 ${firstBar + Math.floor(i / BEATS_PER_BAR) + 1} 小節 · 第 ${(i % BEATS_PER_BAR) + 1} 拍`;
     this.input.value = beatToText(beat);

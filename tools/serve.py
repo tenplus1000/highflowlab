@@ -5,6 +5,7 @@
     GET  /api/songs/<id>?v          → {"version"}                              (cheap check for changes)
     PUT  /api/songs/<id>            {"song", "base"} → {"version"} | 409 {"song", "version"}
     GET  /api/beats/<id>            → the beat file
+    GET  /api/beats/<id>/bpm        → {"bpm", "note"} | {"error"}          (tempo found from the audio)
     PUT  /api/beats/<id>?name=<f>   raw audio → {"ok": true}
     GET  /api/agent                 → {"available", "backends": [{key, label, ok}], "room": {id, name, members}}
     POST /api/agent                 {"backend", "grid", "message", "lyrics", "selection"} → {"ok": ..., "result" | "error"}
@@ -19,6 +20,7 @@
 
 import http.server
 import json
+import subprocess
 import sys
 import time
 import zipfile
@@ -32,6 +34,25 @@ import songs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CLIENT_LOG = ROOT / "data" / "client-log.jsonl"
+
+
+def find_bpm(song_id: str) -> dict:
+    """The beat's tempo, found by tools/beat_bpm.py with the project's .venv (librosa)."""
+    try:
+        path = songs.beat_path(song_id)
+    except ValueError:
+        path = None
+    if not path:
+        return {"error": "這首還沒有 beat"}
+    python = ROOT / ".venv" / "bin" / "python"
+    if not python.exists():
+        return {"error": "沒有裝偵測用的套件（.venv 裡的 librosa）"}
+    try:
+        out = subprocess.run([str(python), str(ROOT / "tools" / "beat_bpm.py"), str(path)],
+                             capture_output=True, text=True, timeout=180)
+        return json.loads(out.stdout.strip().splitlines()[-1])
+    except (subprocess.TimeoutExpired, IndexError, json.JSONDecodeError):
+        return {"error": "偵測失敗"}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -96,6 +117,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if len(parts) == 3 and parts[:2] == ["api", "beats"]:
             self.send_beat(parts[2])
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "beats"] and parts[3] == "bpm":
+            self.send_json(200, find_bpm(parts[2]))
             return
         if len(parts) == 3 and parts[:2] == ["api", "bundle"]:
             try:

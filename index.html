@@ -54,6 +54,7 @@
         <input id="bpm" inputmode="decimal" autocomplete="off" aria-label="BPM">
         <button type="button" id="bpm-up" class="step" aria-label="快一點">+</button>
       </div>
+      <button type="button" class="btn small ghost bpm-detect" id="bpm-detect" title="從 beat 的聲音偵測 BPM">偵測</button>
     </div>
 
     <div class="field">
@@ -114,6 +115,7 @@
 <div class="rhyme-bar rhymes-bar" id="rhyme-bar">
   <span class="label">韻腳</span>
   <div id="rhymes" class="rhymes"></div>
+  <button type="button" class="btn small ghost" id="rhyme-pick" title="點一個已經標過的字，換成它那組（I；標韻時 Alt+點也行）">吸管</button>
   <button type="button" class="btn small ghost" id="rhyme-erase" title="拖過字＝取消標記">橡皮擦</button>
   <span id="rhyme-tip" class="rhyme-tip"></span>
   <button type="button" class="btn small" id="rhyme-done" hidden>結束標韻</button>
@@ -168,7 +170,7 @@
 <div id="singer-pop" class="color-pop sg-pop" hidden></div>
 
 <div id="editor" class="editor" hidden>
-  <div class="ed-where"></div>
+  <div class="ed-top"><div class="ed-where"></div><button type="button" class="ed-close" title="收起來（Esc、F2）" aria-label="收起來">×</button></div>
   <input class="ed-text" autocomplete="off" spellcheck="false" aria-label="這一拍的詞">
   <div class="ed-row">
     <span class="label">拆成</span>
@@ -189,7 +191,7 @@
       <button type="button" data-mode="song" title="後面整首連段落標籤一起往後推">插入・整首往後推</button>
     </div>
   </div>
-  <p class="ed-hint">點一下＝選格子（<kbd>←</kbd><kbd>→</kbd> 移動、數字或 <kbd>↑</kbd><kbd>↓</kbd> 拆幾格、<kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd> 邊上的字移到隔壁拍、<kbd>Enter</kbd> 打開）· 連點兩下或右鍵＝編輯<br>拖格子＝搬到別格 · 拖段落標籤＝換位置 · <kbd>Shift</kbd>點＝選一段 · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> 複製剪下貼上 · <kbd>Delete</kbd> 清掉選的格子 · <kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原<br><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>↑</kbd><kbd>↓</kbd> 拆幾格 · 字尾按 <kbd>→</kbd>／<kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
+  <p class="ed-hint">點一下＝選格子（<kbd>←</kbd><kbd>→</kbd> 移動、數字或 <kbd>↑</kbd><kbd>↓</kbd> 拆幾格、<kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd> 邊上的字移到隔壁拍、<kbd>Enter</kbd> 打開）· 連點兩下、右鍵或 <kbd>F2</kbd>＝打開，再按一次右鍵或 <kbd>F2</kbd>／<kbd>Esc</kbd>＝收起<br>拖格子＝搬到別格 · 拖段落標籤＝換位置 · <kbd>Shift</kbd>點＝選一段 · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> 複製剪下貼上 · <kbd>Delete</kbd> 清掉選的格子 · <kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原<br><kbd>_</kbd> 空一格 · 英文用 <kbd>-</kbd> 拆音節 · <kbd>↑</kbd><kbd>↓</kbd> 拆幾格 · 字尾按 <kbd>→</kbd>／<kbd>Enter</kbd> 下一拍 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 上一拍 · <kbd>Esc</kbd> 關閉</p>
 </div>
 
 <div id="marker-ed" class="editor marker-ed" hidden>
@@ -222,6 +224,15 @@
       <button type="button" class="btn primary" id="paste-go">填入</button>
     </div>
   </div>
+</div>
+
+<div id="dock" class="dock" aria-label="工具列">
+  <span class="dock-grip" title="拖這裡移動工具列">⋮⋮</span>
+  <button type="button" data-do="rhyme" title="標韻腳（開關左邊的色盤）">韻腳</button>
+  <button type="button" data-do="singer" title="標演唱者">演唱者</button>
+  <button type="button" data-do="label" title="在選的格子（或播放起點）加段落標籤">＋段落</button>
+  <button type="button" data-do="magic" title="魔術數字（M）">魔術數字</button>
+  <button type="button" data-do="cut" title="刪掉選的格子，這段後面往前補（Shift+Delete）">刪格</button>
 </div>
 
 <button type="button" id="agent-dot" class="agent-dot" title="跟 agent 講話（它會看到你選的格子）" aria-label="跟 agent 講話"><span></span></button>

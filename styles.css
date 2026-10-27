@@ -851,7 +851,7 @@ body.painting .slot.rh:not(.hot) { opacity: 0.4; }
 }
 .rhyme.on .rh-dot { background: var(--accent-ink); opacity: 0.5; }
 .rhyme.on .rh-count { color: var(--accent-ink); }
-#rhyme-erase.on { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); }
+#rhyme-erase.on, #rhyme-pick.on { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); }
 .rhyme-tip { color: var(--muted); font-size: 13px; }
 /* while marking, the palette leaves its place and floats on the left as a column; the grid
    moves over so neither the palette nor the agent dot covers a row */
@@ -1126,3 +1126,54 @@ body.singing #grid { padding-left: 124px; }
 .st-karaoke { --st: #ffbe6b; }
 .st-released { --st: #ff9fd2; }
 .st-hf-done { --st: #62e3cc; }
+
+.ed-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ed-close { border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 4px; cursor: pointer; border-radius: 6px; }
+.ed-close:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
+
+/* ---------- colour mixer ---------- */
+
+.mixer { display: grid; gap: 8px; width: 100%; }
+.mx-square { width: 100%; height: 120px; border-radius: 10px; cursor: crosshair; touch-action: none; }
+.mx-strip { width: 100%; height: 14px; border-radius: 7px; cursor: ew-resize; touch-action: none; }
+.mx-row { display: flex; align-items: center; gap: 8px; }
+.mx-swatch { width: 28px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); flex: none; }
+.mx-code {
+  width: 90px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font: 13px var(--mono);
+  outline: none;
+}
+.mx-row .btn { margin-left: auto; }
+
+/* ---------- the dock: a toolbar you can drag anywhere ---------- */
+
+.dock {
+  position: fixed;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 14px;
+  background: rgba(15, 28, 34, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px var(--line), 0 14px 30px -14px rgba(0, 0, 0, 0.9);
+}
+.dock-grip { cursor: move; color: var(--faint); padding: 0 4px; user-select: none; touch-action: none; letter-spacing: -2px; }
+.dock button {
+  border: 0;
+  border-radius: 9px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 13px var(--font);
+  cursor: pointer;
+}
+.dock button:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.dock button.on { background: var(--accent); color: var(--accent-ink); }
