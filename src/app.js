@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES,
+  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -352,6 +352,27 @@ document.addEventListener('pointerdown', (e) => {
 });
 $('#slide-on').addEventListener('click', () => slide(1));
 
+// Take the picked beats out and pull what follows forward (in this section, or the whole song).
+function cutBeats(mode) {
+  const list = [...picked].sort((a, b) => a - b);
+  const r = removeBeats(song, list, mode);
+  if (r.error) { toast(r.error); return; }
+  remember('remove-beats', { n: list.length, mode });
+  song = r.song;
+  picked = new Set([Math.min(list[0], song.beats.length - 1)]);
+  anchor = list[0];
+  closeEditor();
+  syncControls();
+  changed();
+  syncPicked();
+  const bars = Math.floor(list.length / BEATS_PER_BAR);
+  toast(mode === 'song'
+    ? `刪了 ${list.length} 格，後面整首往前${bars ? ` ${bars} 小節` : ''}${list.length % BEATS_PER_BAR ? `（不滿一小節的 ${list.length % BEATS_PER_BAR} 格在這段尾巴補空拍）` : ''}`
+    : `刪了 ${list.length} 格，這段後面的往前補，段落尾補了 ${list.length} 格空拍`);
+}
+$('#cut-section').addEventListener('click', () => cutBeats('section'));
+$('#cut-song').addEventListener('click', () => cutBeats('song'));
+
 function moveLabel(from, to) {
   if (to === from) { changed(); return false; }
   remember('move-label');
@@ -367,6 +388,8 @@ function syncPicked() {
   syncSelectionNote();
   $('#pick-count').textContent = picked.size ? `選了 ${picked.size} 格` : '';
   $('#pick-clear').disabled = !picked.size;
+  $('#cut-section').disabled = !picked.size;
+  $('#cut-song').disabled = !picked.size;
 }
 
 function pickAll() {
@@ -1403,6 +1426,7 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Digit0' || e.code === 'Numpad0') { e.preventDefault(); setPaint('erase'); return; }
   }
   if (e.key === 'Home' && !typing) { e.preventDefault(); setCue(0); }
+  if (e.key === 'Delete' && e.shiftKey && !typing && picked.size) { e.preventDefault(); cutBeats('section'); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && picked.size) { e.preventDefault(); clearPicked(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing) { e.preventDefault(); pickAll(); }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !typing) {

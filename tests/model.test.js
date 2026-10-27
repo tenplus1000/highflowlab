@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -393,4 +393,21 @@ test('a song keeps its status; unknown or missing ones are not marked', () => {
   assert.equal(normalizeSong({ status: 'whatever' }).status, '');
   assert.equal(normalizeSong({}).status, '');
   assert.equal(STATUSES.length, 10);
+});
+
+test('removing beats pulls the rest of the section forward, or the whole song by whole bars', () => {
+  const s = newSong({ bars: 4 });
+  s.beats = ['一', '二', '多', '多', '三', '四', '五', '六', '', '', '', '', '下', '一', '段', ''].map((t) => beatFromText(t));
+  s.markers = [{ beat: 0, name: 'V' }, { beat: 12, name: 'Hook' }];
+  s.rests = [[3, 3]];
+  const show = (x) => x.beats.map((b) => b.slots.map((t) => (t ? t.t : '_')).join('')).join(' ');
+  const a = removeBeats(s, [2, 3], 'section').song;
+  assert.equal(show(a), '一 二 三 四 五 六 _ _ _ _ _ _ 下 一 段 _');      // Hook stays at beat 12
+  assert.deepEqual(a.markers, s.markers);
+  const many = { ...s, beats: ['一', '多', '多', '多', '多', '二', '', '', '下', '', '', ''].map((t) => beatFromText(t)), markers: [{ beat: 8, name: 'Hook' }], rests: [] };
+  const b = removeBeats(many, [1, 2, 3, 4], 'song').song;
+  assert.equal(show(b), '一 二 _ _ 下 _ _ _ _ _ _ _');                    // one whole bar out: Hook moves up a bar
+  assert.deepEqual(b.markers, [{ beat: 4, name: 'Hook' }]);
+  assert.equal(b.beats.length, many.beats.length);
+  assert.match(removeBeats(s, [7, 12], 'section').error, /跨了段落/);
 });

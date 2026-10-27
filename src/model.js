@@ -596,6 +596,38 @@ export function insertBeats(song, at, n, mode = 'section') {
   return { ...song, beats, markers, rests };
 }
 
+// Take beats out (grid indices, one section) and pull what follows forward, the opposite of
+// insertBeats.
+//   'section': the rest of the section moves up; empty beats fill its end, the next section
+//              stays where it is.
+//   'song':    the section shrinks by the whole bars that came out (the part of a bar left over
+//              becomes empty beats at its end), so every later section, label and part without
+//              vocals moves up by whole bars and stays on the bar lines.
+// Returns { song } or { error }.
+export function removeBeats(song, list, mode = 'section') {
+  const gone = [...new Set(list)].filter((i) => i >= 0 && i < song.beats.length).sort((a, b) => a - b);
+  if (!gone.length) return { error: '先選要刪的格子' };
+  const first = gone[0];
+  const end = sectionEnd(song, first);
+  if (gone[gone.length - 1] > end) return { error: '選的格子跨了段落，一次刪一段裡的' };
+  const n = gone.length;
+  const out = new Set(gone);
+  const kept = [];
+  for (let i = first; i <= end; i++) if (!out.has(i)) kept.push(song.beats[i]);
+  const blank = (k) => Array.from({ length: k }, () => emptyBeat());
+  const shrink = mode === 'song' ? Math.floor(n / BEATS_PER_BAR) * BEATS_PER_BAR : 0;
+  const beats = [...song.beats.slice(0, first), ...kept, ...blank(n - shrink), ...song.beats.slice(end + 1)];
+  if (!shrink) return { song: { ...song, beats } };
+  while (beats.length % BEATS_PER_BAR) beats.push(emptyBeat());
+  const lead = (song.startBar || 0) * BEATS_PER_BAR;
+  const markers = (song.markers || []).map((m) => (m.beat - lead > end ? { ...m, beat: m.beat - shrink } : m));
+  const bars = shrink / BEATS_PER_BAR;
+  const rests = (song.rests || []).map(([a, b]) => (a * BEATS_PER_BAR > end ? [a - bars, b - bars] : [a, b]));
+  // the song keeps its length (the grid spans the whole beat): empty bars come in at the end
+  beats.push(...blank(shrink));
+  return { song: { ...song, beats, markers, rests } };
+}
+
 // One syllable steps into the neighbouring beat: dir -1 sends beat i's first syllable to the
 // end of beat i-1, dir +1 sends its last syllable to the front of beat i+1. Both beats change
 // their number of slots to fit; a beat left with no syllable becomes one empty slot.
