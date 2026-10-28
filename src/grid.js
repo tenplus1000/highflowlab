@@ -96,7 +96,8 @@ export class Grid {
       const r = slot.getBoundingClientRect();
       this.onTap(r.left + r.width / 2, r.top + r.height / 2, 1);
       cell.classList.add('pressed');
-      this.startDrag(e, cell);
+      const voice = e.target.closest('.voice');
+      this.startDrag(e, cell, voice ? Number(voice.dataset.layer) : null);
     });
     root.addEventListener('click', (e) => {
       if (this.justDragged) { this.justDragged = false; return; }
@@ -129,8 +130,11 @@ export class Grid {
 
   // Press a cell and move: the cell lifts and follows the pointer; let go over another cell
   // to move it there (the two swap when that one has words).
-  startDrag(e, cell) {
+  // A press on a second voice drags that voice (fromLayer); dropping over another cell's voice line
+  // lands on that voice (toLayer); null means the main line.
+  startDrag(e, cell, fromLayer = null) {
     const from = Number(cell.dataset.beat);
+    let toLayer = null;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let ghost = null;
@@ -139,7 +143,7 @@ export class Grid {
       if (!ghost) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
         const r = cell.getBoundingClientRect();
-        ghost = cell.querySelector('.surface').cloneNode(true);
+        ghost = (fromLayer !== null ? cell.querySelectorAll('.voice')[fromLayer] : cell.querySelector('.surface')).cloneNode(true);
         ghost.classList.add('drag-ghost');
         ghost.style.width = `${r.width}px`;
         ghost.style.height = `${r.height}px`;
@@ -150,13 +154,20 @@ export class Grid {
         cell.classList.remove('pressed');
       }
       ghost.style.transform = `translate(${ev.clientX - Number(ghost.dataset.dx)}px, ${ev.clientY - Number(ghost.dataset.dy)}px) rotate(-2deg) scale(1.05)`;
-      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell');
-      const next = target && target !== cell ? target : null;
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+      const target = hit?.closest('.cell');
+      const voice = hit?.closest('.voice');
+      const layer = voice && target?.contains(voice) ? Number(voice.dataset.layer) : null;
+      // the same cell counts when the layer differs (its two lines trade places)
+      const next = target && (target !== cell || layer !== fromLayer) ? target : null;
+      toLayer = next ? layer : null;
       if (next !== over) {
         over?.classList.remove('drop-target');
         next?.classList.add('drop-target');
         over = next;
       }
+      for (const v of this.root.querySelectorAll('.voice.drop-target')) v.classList.remove('drop-target');
+      if (next && toLayer !== null) voice.classList.add('drop-target');
       // scroll the page when dragging near the top or bottom
       if (ev.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
       else if (ev.clientY < 50) window.scrollBy(0, -14);
@@ -173,7 +184,8 @@ export class Grid {
       if (over) {
         over.classList.remove('drop-target');
         const r = over.getBoundingClientRect();
-        this.onDrop(from, Number(over.dataset.beat), r.left + r.width / 2, r.top + r.height / 2);
+        for (const v of this.root.querySelectorAll('.voice.drop-target')) v.classList.remove('drop-target');
+        this.onDrop(from, Number(over.dataset.beat), r.left + r.width / 2, r.top + r.height / 2, fromLayer, toLayer);
       }
     };
     window.addEventListener('pointermove', move);
@@ -521,6 +533,7 @@ export class Grid {
       for (const v of beat.over) {
         const line = document.createElement('span');
         line.className = 'voice';
+        line.dataset.layer = beat.over.indexOf(v);
         line.style.setProperty('--who', Number.isInteger(v.by) ? singerColor(v.by, this.song) : 'var(--muted)');
         for (const tok of v.slots) {
           const x = document.createElement('span');

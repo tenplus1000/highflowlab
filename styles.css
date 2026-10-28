@@ -1243,3 +1243,5 @@ body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
   outline: none;
 }
 .ev-input:focus { box-shadow: 0 0 0 2px var(--accent); }
+.voice.drop-target { outline: 2px dashed var(--playhead); outline-offset: 1px; }
+.voice { cursor: grab; }

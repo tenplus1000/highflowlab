@@ -105,7 +105,15 @@ const grid = new Grid($('#grid'), {
     if (action === 'edit') openMarker(beat, el.getBoundingClientRect());
     else setCue(beat);
   },
-  onDrop: (from, to, x, y) => {
+  onDrop: (from, to, x, y, fromLayer = null, toLayer = null) => {
+    if (fromLayer !== null || toLayer !== null) {
+      // a line of words trades places with another: main line or second voice, same beat or not
+      remember('swap-lines', { from, to, fromLayer, toLayer });
+      swapLines(from, fromLayer, to, toLayer);
+      changed();
+      water.drop(x, y, 1);
+      return;
+    }
     remember('move-cells');
     if (picked.size > 1 && picked.has(from)) {
       // move the picked cells together, keeping their spacing; they land over whatever is there
@@ -413,6 +421,34 @@ function toggleMerge() {
   toast(`合併 ${list.length} 拍成一格，${song.beats[list[0]].slots.length} 個字格平均分（再選這格按 J 可拆開）`);
 }
 $('#merge-beats').addEventListener('click', toggleMerge);
+
+// The words of one line (a beat's main line, layer null, or one of its other voices) trade
+// places with another line's. Who sings stays with the line's place.
+function swapLines(a, la, b, lb) {
+  const get = (i, l) => (l === null ? song.beats[i].slots : song.beats[i].over[l].slots);
+  const put = (i, l, slots) => {
+    const beat = song.beats[i];
+    if (l === null) { song.beats[i] = { ...beat, slots: slots.length ? slots : [null] }; return; }
+    const over = beat.over.slice();
+    over[l] = { ...over[l], slots: slots.length ? slots : [null] };
+    song.beats[i] = { ...beat, over };
+  };
+  const x = get(a, la);
+  const y = get(b, lb);
+  put(a, la, y);
+  put(b, lb, x);
+}
+
+// Main line and second voice change places on the picked beats.
+function flipLayers() {
+  const list = [...picked].filter((i) => song.beats[i]?.over?.length);
+  if (!list.length) { toast('選的格子沒有第二層（按 O 加一層）'); return; }
+  remember('flip-layers', { beats: list });
+  for (const i of list) swapLines(i, null, i, 0);
+  changed();
+  toast(`${list.length} 格上下層對調了`);
+}
+$('#flip-layers').addEventListener('click', flipLayers);
 
 // A second voice on the picked beats: each gets an empty layer (in the singer being marked, if
 // any). With one beat picked, its box opens on the new layer, ready to type.
@@ -1606,7 +1642,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!typing && e.code === 'KeyO' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
     e.preventDefault();
-    addLayer();
+    if (e.shiftKey) flipLayers(); else addLayer();
     return;
   }
   if (!typing && e.code === 'KeyJ' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
@@ -2233,6 +2269,7 @@ dock.addEventListener('click', (e) => {
   if (what === 'cut') cutBeats('section');
   if (what === 'merge') toggleMerge();
   if (what === 'layer') addLayer();
+  if (what === 'flip') flipLayers();
 });
 
 // ---------- the song menu ----------
