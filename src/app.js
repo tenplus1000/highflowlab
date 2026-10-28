@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf,
+  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -259,8 +259,15 @@ function pickOne(i) {
 // Copied cells keep their spacing: [{ d: beats after the first, beat }]
 let clip = null;
 
+// A merged cell is picked by its first beat; the beats it covers come along with it.
+function withCovered(list) {
+  const out = new Set();
+  for (const k of list) for (let n = 0; n < spanOf(song, k); n++) out.add(k + n);
+  return [...out].sort((a, b) => a - b);
+}
+
 function copyPicked(cut) {
-  const list = [...picked].sort((a, b) => a - b);
+  const list = withCovered([...picked]);
   clip = list.map((k) => ({ d: k - list[0], beat: JSON.parse(JSON.stringify(song.beats[k])) }));
   if (cut) {
     remember('cut');
@@ -281,12 +288,24 @@ function pasteCells() {
   }
   remember('paste');
   for (const c of clip) song.beats[at + c.d] = JSON.parse(JSON.stringify(c.beat));
-  picked = new Set(clip.map((c) => at + c.d));
+  // a merged cell that now runs over a bar line goes back to its beats
+  let split = 0;
+  for (const c of clip) {
+    const i = at + c.d;
+    const want = c.beat.span || 1;
+    if (want > 1 && (i % BEATS_PER_BAR) + want > BEATS_PER_BAR) {
+      // split it as if it stood at the start of a bar, then lay its beats down here
+      const alone = splitBeat({ ...song, beats: [song.beats[i], ...Array.from({ length: BEATS_PER_BAR - 1 }, () => emptyBeat())] }, 0);
+      alone.song.beats.slice(0, want).forEach((b, n) => { if (i + n < song.beats.length) song.beats[i + n] = b; });
+      split++;
+    }
+  }
+  picked = new Set(clip.filter((c) => headOf(song, at + c.d) === at + c.d).map((c) => at + c.d));
   anchor = at;
   closeEditor();
   changed();
   syncPicked();
-  toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）`);
+  toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）${split ? `；${split} 個合併格會跨小節，拆回各拍了` : ''}`);
 }
 
 function stepWord(i, dir) {
