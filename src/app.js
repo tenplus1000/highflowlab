@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf,
+  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -413,6 +413,27 @@ function toggleMerge() {
   toast(`合併 ${list.length} 拍成一格，${song.beats[list[0]].slots.length} 個字格平均分（再選這格按 J 可拆開）`);
 }
 $('#merge-beats').addEventListener('click', toggleMerge);
+
+// A second voice on the picked beats: each gets an empty layer (in the singer being marked, if
+// any). With one beat picked, its box opens on the new layer, ready to type.
+function addLayer() {
+  const list = [...picked].filter((i) => grid.cells[i]).sort((a, b) => a - b);
+  if (!list.length) { toast('先選要疊聲音的格子'); return; }
+  remember('add-layer', { beats: list });
+  for (const i of list) {
+    const beat = song.beats[i];
+    song.beats[i] = { ...beat, over: [...(beat.over || []), { slots: [null], ...(Number.isInteger(grid.sing) ? { by: grid.sing } : {}) }] };
+  }
+  changed();
+  if (list.length === 1) {
+    openEditor(list[0]);
+    const inputs = document.querySelectorAll('#editor .ev-input');
+    inputs[inputs.length - 1]?.focus();
+  } else {
+    toast(`${list.length} 格各加了一層，打開格子就能打第二層的字`);
+  }
+}
+$('#add-layer').addEventListener('click', addLayer);
 $('#cut-song').addEventListener('click', () => cutBeats('song'));
 
 function moveLabel(from, to) {
@@ -590,11 +611,32 @@ function syncVoices(i) {
   over.forEach((v, k) => {
     const row = document.createElement('div');
     row.className = 'ed-voice';
-    const text = document.createElement('span');
+    const text = document.createElement('label');
     text.className = 'ev-text';
-    text.innerHTML = '另一層（<span class="who"></span>）：<b></b>';
-    text.querySelector('.who').textContent = who(v.by);
-    text.querySelector('b').textContent = beatToText(v) || '（空）';
+    text.innerHTML = '<span class="ev-who"></span><input class="ev-input" autocomplete="off" spellcheck="false">';
+    text.querySelector('.ev-who').textContent = `第 ${k + 2} 層（${who(v.by)}）`;
+    // type the other voice's words right here, the same way as the main line
+    const input = text.querySelector('input');
+    input.value = beatToText(v);
+    input.placeholder = '打這一層的字';
+    let typing = false;
+    let composing = false;
+    const apply = () => {
+      if (!typing) { remember('voice-type'); typing = true; }
+      const beat = song.beats[i];
+      const layers = (beat.over || []).slice();
+      layers[k] = { ...layers[k], slots: beatFromText(input.value, 1).slots };
+      song.beats[i] = { ...beat, over: layers };
+      grid.song = song;
+      grid.update(i);
+      changed(false);
+    };
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => { composing = false; apply(); });
+    input.addEventListener('input', (e) => { if (!e.isComposing && !composing) apply(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' || e.code === 'F2') { e.preventDefault(); closeEditor(); grid.select(i); }
+    });
     const up = document.createElement('button');
     up.type = 'button';
     up.className = 'btn small';
@@ -1562,6 +1604,11 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     redo();
   }
+  if (!typing && e.code === 'KeyO' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
+    e.preventDefault();
+    addLayer();
+    return;
+  }
   if (!typing && e.code === 'KeyJ' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
     e.preventDefault();
     toggleMerge();
@@ -2185,6 +2232,7 @@ dock.addEventListener('click', (e) => {
   if (what === 'magic') openMagic();
   if (what === 'cut') cutBeats('section');
   if (what === 'merge') toggleMerge();
+  if (what === 'layer') addLayer();
 });
 
 // ---------- the song menu ----------

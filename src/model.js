@@ -947,7 +947,8 @@ export function normalizeSong(obj) {
     const out = { slots: beat.slots };
     if (beat.span) out.span = beat.span;
     if (who(beat.by)) out.by = beat.by;
-    const over = (beat.over || []).filter((x) => x.slots.some(Boolean)).map((x) => (who(x.by) ? x : { slots: x.slots }));
+    // a layer someone added stays even while it is still empty
+    const over = (beat.over || []).map((x) => (who(x.by) ? x : { slots: x.slots }));
     if (over.length) out.over = over;
     return out;
   });
