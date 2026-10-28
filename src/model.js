@@ -5,7 +5,9 @@
 // Token: { t: text, j: joinsNext, r?: rhyme groups } — joinsNext marks a word split across slots
 // ("Ex-plain"); r lists the rhyme groups (0, 1, …) the syllable is in: a syllable can rhyme
 // one way with some lines and another way with others.
-// Beat: { slots, by?: singer, over?: [{ slots, by? }] } — by is who sings it (an index into
+// Beat: { slots, by?: singer, over?: [{ slots, by? }], span?: beats } — span > 1 makes the beat
+// cover the next span-1 beats of its bar as one cell, its slots spread evenly over all of them
+// (2 + 3 slots merged: 5 even slots across two beats, which puts syllables off the beat). — by is who sings it (an index into
 // song.singers); over holds other voices singing in the same beat (after two songs are merged).
 
 export const BEATS_PER_BAR = 4;
@@ -226,7 +228,60 @@ export function beatStart(song, i) {
 }
 
 export function slotStart(song, i, k) {
-  return beatStart(song, i) + (k * secPerBeat(song)) / song.beats[i].slots.length;
+  return beatStart(song, i) + (k * secPerBeat(song) * spanOf(song, i)) / song.beats[i].slots.length;
+}
+
+// ---------- merged beats ----------
+
+// How many beats beat i covers: its span, cut at the bar line and at the first covered beat
+// that is not empty (moving beats around can leave such a thing behind).
+export function spanOf(song, i) {
+  const want = song.beats[i]?.span || 1;
+  if (want < 2) return 1;
+  const room = BEATS_PER_BAR - (i % BEATS_PER_BAR);
+  let k = 1;
+  while (k < Math.min(want, room) && song.beats[i + k] && !song.beats[i + k].slots.some(Boolean) && !(song.beats[i + k].span > 1)) k++;
+  return k;
+}
+
+// The beat whose cell beat i is in (itself unless a merged beat before it covers it).
+export function headOf(song, i) {
+  for (let h = i - 1; h >= i - (i % BEATS_PER_BAR); h--) {
+    if (spanOf(song, h) > i - h) return h;
+  }
+  return i;
+}
+
+// Merge beats (grid indices, next to each other, one bar) into one cell: their slots one after
+// another, spread over all of them. Returns { song } or { error }.
+export function mergeBeats(song, list) {
+  const beats = [...new Set(list)].sort((a, b) => a - b);
+  if (beats.length < 2) return { error: '選兩格以上（Shift 點選一段）才能合併' };
+  if (beats.some((x, k) => k && x !== beats[k - 1] + 1)) return { error: '要合併的格子要連在一起' };
+  if (Math.floor(beats[0] / BEATS_PER_BAR) !== Math.floor(beats[beats.length - 1] / BEATS_PER_BAR)) return { error: '合併的格子要在同一小節裡' };
+  const out = song.beats.slice();
+  const slots = beats.flatMap((i) => song.beats[i].slots);
+  const head = song.beats[beats[0]];
+  const { span: _, ...rest } = head;
+  out[beats[0]] = { ...rest, slots, span: beats.length };
+  for (const i of beats.slice(1)) out[i] = emptyBeat();
+  return { song: { ...song, beats: out } };
+}
+
+// Split a merged beat back into its beats. Slots go back by where they start in time; when they
+// divide evenly, each beat gets the same number.
+export function splitBeat(song, i) {
+  const k = spanOf(song, i);
+  if (k < 2) return { error: '這格沒有合併' };
+  const { span: _, ...head } = song.beats[i];
+  const slots = head.slots;
+  const parts = Array.from({ length: k }, () => []);
+  slots.forEach((tok, j) => parts[Math.min(k - 1, Math.floor((j * k) / slots.length + 1e-9))].push(tok));
+  const out = song.beats.slice();
+  parts.forEach((p, n) => {
+    out[i + n] = n === 0 ? { ...head, slots: p.length ? p : [null] } : { slots: p.length ? p : [null] };
+  });
+  return { song: { ...song, beats: out }, even: slots.length % k === 0 };
 }
 
 export function songEnd(song) {
@@ -237,10 +292,11 @@ export function songEnd(song) {
 export function locate(song, t) {
   const x = (t - beatStart(song, 0)) / secPerBeat(song);
   if (x < 0) return null;
-  const beat = Math.floor(x);
-  if (beat >= song.beats.length) return null;
+  const at = Math.floor(x);
+  if (at >= song.beats.length) return null;
+  const beat = headOf(song, at);
   const n = song.beats[beat].slots.length;
-  const slot = Math.min(n - 1, Math.floor((x - beat) * n));
+  const slot = Math.min(n - 1, Math.floor(((x - beat) / spanOf(song, beat)) * n));
   return { beat, slot };
 }
 
@@ -889,6 +945,7 @@ export function normalizeSong(obj) {
   const who = (by) => Number.isInteger(by) && by >= 0 && by < song.singers.length;
   song.beats = song.beats.map((beat) => {
     const out = { slots: beat.slots };
+    if (beat.span) out.span = beat.span;
     if (who(beat.by)) out.by = beat.by;
     const over = (beat.over || []).filter((x) => x.slots.some(Boolean)).map((x) => (who(x.by) ? x : { slots: x.slots }));
     if (over.length) out.over = over;
@@ -899,6 +956,7 @@ export function normalizeSong(obj) {
 
 function cleanBeat(b) {
   const out = cleanSlots(b);
+  if (Number.isInteger(b?.span) && b.span > 1 && b.span <= BEATS_PER_BAR) out.span = b.span;
   if (Number.isInteger(b?.by)) out.by = b.by;
   if (Array.isArray(b?.over)) out.over = b.over.map((x) => ({ ...cleanSlots(x), ...(Number.isInteger(x?.by) ? { by: x.by } : {}) }));
   return out;

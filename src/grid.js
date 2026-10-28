@@ -1,7 +1,7 @@
 // The grid: rows of bars, bars of beats, beats of slots. Plus the beat editor.
 
 import {
-  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars,
+  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars, spanOf, headOf,
 } from './model.js';
 
 const DOUBLE_MS = 625;
@@ -350,7 +350,17 @@ export class Grid {
           barEl.className = `bar ${bar % 2 ? 'bar-b' : 'bar-a'}`;
           for (let k = 0; k < BEATS_PER_BAR; k++) {
             const i = bar * BEATS_PER_BAR + k;
+            if (headOf(song, i) !== i) continue;          // inside a merged cell
             const cell = this.cell(i);
+            const span = spanOf(song, i);
+            if (span > 1) {
+              cell.style.gridColumn = `span ${span}`;
+              cell.classList.add('merged');
+              cell.dataset.span = span;
+              cell.style.setProperty('--span', span);
+              // letters sized by syllables per beat, so a merged cell reads like its neighbours
+              cell.querySelector('.surface').dataset.n = Math.min(6, Math.ceil(song.beats[i].slots.length / span));
+            }
             this.cells[i] = cell;
             barEl.append(cell);
           }

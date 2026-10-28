@@ -15,6 +15,9 @@ and the grid lights up as it plays, so the same page is your notebook and your k
 - Metronome and your own beat on one clock; drag the waveform to set where beat 1 lands
 - Playback highlights the syllable you are hearing
 - While playing, a thin bar stays at the top: stop, where you are, and the section labels to jump to
+- Merge beats (J): pick beats next to each other in a bar and they become one cell, their slots spread
+  evenly over all of them (2 + 3 slots → 5 across two beats), which puts syllables off the beat; J on a
+  merged cell splits it again
 - The magic number: pick beats, press M and type how many syllables each gets (442); when there is
   one digit per beat and they add up to the syllables, the beats are regrouped exactly
 - Mark who sings: add singers (name and colour), pick one and sweep over beats; each beat shows

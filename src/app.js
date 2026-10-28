@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats,
+  gridText, applyAgent, beatToText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -387,6 +387,32 @@ function cutBeats(mode) {
     : `刪了 ${list.length} 格，這段後面的往前補，段落尾補了 ${list.length} 格空拍`);
 }
 $('#cut-section').addEventListener('click', () => cutBeats('section'));
+
+// Merge the picked beats into one cell (slots spread evenly over them), or split a merged one.
+function toggleMerge() {
+  const list = [...picked].sort((a, b) => a - b);
+  if (!list.length) { toast('先選格子：Shift 點選要合併的幾拍'); return; }
+  if (list.length === 1 && spanOf(song, list[0]) > 1) {
+    const r = splitBeat(song, list[0]);
+    remember('split-beat', { beat: list[0] });
+    song = r.song;
+    closeEditor();
+    changed();
+    toast(r.even ? '拆開了，每拍字格一樣多' : '拆開了；字格沒辦法平均分，照時間先後分回各拍');
+    return;
+  }
+  const r = mergeBeats(song, list);
+  if (r.error) { toast(r.error); return; }
+  remember('merge-beats', { beats: list });
+  song = r.song;
+  picked = new Set([list[0]]);
+  anchor = list[0];
+  closeEditor();
+  changed();
+  syncPicked();
+  toast(`合併 ${list.length} 拍成一格，${song.beats[list[0]].slots.length} 個字格平均分（再選這格按 J 可拆開）`);
+}
+$('#merge-beats').addEventListener('click', toggleMerge);
 $('#cut-song').addEventListener('click', () => cutBeats('song'));
 
 function moveLabel(from, to) {
@@ -1536,6 +1562,11 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     redo();
   }
+  if (!typing && e.code === 'KeyJ' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
+    e.preventDefault();
+    toggleMerge();
+    return;
+  }
   if (!typing && e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey && picked.size && !paintOpen && grid.sing === null) {
     e.preventDefault();
     openMagic();
@@ -2153,6 +2184,7 @@ dock.addEventListener('click', (e) => {
   if (what === 'label') $('#marker-add').click();
   if (what === 'magic') openMagic();
   if (what === 'cut') cutBeats('section');
+  if (what === 'merge') toggleMerge();
 });
 
 // ---------- the song menu ----------

@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -410,4 +410,31 @@ test('removing beats pulls the rest of the section forward, or the whole song by
   assert.deepEqual(b.markers, [{ beat: 4, name: 'Hook' }]);
   assert.equal(b.beats.length, many.beats.length);
   assert.match(removeBeats(s, [7, 12], 'section').error, /跨了段落/);
+});
+
+test('merged beats: slots one after another spread over the beats, timing and splitting back', () => {
+  const s = { ...newSong({ bpm: 60, bars: 2 }), offset: 0 };
+  s.beats[0] = beatFromText('我們', 2);
+  s.beats[1] = beatFromText('看見的', 3);
+  s.beats[2] = beatFromText('光');
+  const m = mergeBeats(s, [0, 1]).song;
+  assert.equal(m.beats[0].span, 2);
+  assert.deepEqual(m.beats[0].slots.map((t) => t.t), ['我', '們', '看', '見', '的']);
+  assert.equal(spanOf(m, 0), 2);
+  assert.equal(headOf(m, 1), 0);
+  assert.equal(headOf(m, 2), 2);
+  // five even slots over two beats (one second each at 60 BPM)
+  assert.ok(Math.abs(slotStart(m, 0, 3) - 1.2) < 1e-9);
+  assert.deepEqual(locate(m, 1.25), { beat: 0, slot: 3 });
+  assert.deepEqual(locate(m, 2.1), { beat: 2, slot: 0 });
+  assert.equal(normalizeSong(JSON.parse(JSON.stringify(m))).beats[0].span, 2);
+  const back = splitBeat(m, 0);
+  assert.equal(back.even, false);
+  assert.deepEqual(back.song.beats.slice(0, 2).map((b) => b.slots.map((t) => t.t).join('')), ['我們看', '見的']);
+  assert.match(mergeBeats(s, [3, 4]).error, /同一小節/);
+  assert.match(mergeBeats(s, [0, 2]).error, /連在一起/);
+  // something put into a covered beat cuts the cell short
+  const cut = { ...m, beats: m.beats.slice() };
+  cut.beats[1] = beatFromText('啊');
+  assert.equal(spanOf(cut, 0), 1);
 });
