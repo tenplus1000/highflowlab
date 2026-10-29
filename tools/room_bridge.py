@@ -4,10 +4,11 @@ come back from the room's history. The member edits the song file itself; the pa
 file up as it does any change.
 
 local.env (optional):
-    HFL_ROOMS_URL=http://127.0.0.1:8775    HFL_ROOM=R28    HFL_ROOMS_USER=alex
+    HFL_ROOMS_URL=http://127.0.0.1:8775    HFL_ROOM=R28    HFL_ROOMS_USER=alex   (default: ROOMS_USER_ID, else user)
 """
 
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,7 +19,7 @@ import agent
 def conf() -> dict:
     env = agent.load_env()
     return {"url": env.get("HFL_ROOMS_URL", "http://127.0.0.1:8775"), "room": env.get("HFL_ROOM", "R28"),
-            "user": env.get("HFL_ROOMS_USER", "user")}
+            "user": env.get("HFL_ROOMS_USER") or os.environ.get("ROOMS_USER_ID", "").strip() or "user"}
 
 
 def _call(method: str, path: str, **params):

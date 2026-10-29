@@ -262,7 +262,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if str(body.get("selection", "")).strip():
                 text += f"使用者選的格子（【】是選到的拍）：\n{str(body['selection']).strip()}\n"
             text += ("\n請直接改歌檔（格式見 ~/highflowlab/src/model.js 開頭的註解；用 normalizeSong 讀得懂的 JSON，"
-                     "改完整個檔案原子寫回）。寫歌器頁面會自動載入，使用者可以 Ctrl+Z。")
+                     "改完整個檔案原子寫回）。寫歌器頁面會自動載入，使用者可以 Ctrl+Z。"
+                     f"改完在房裡 @{room_bridge.conf()['user']} 一兩句說改了什麼。")
             try:
                 seq = room_bridge.send(str(body.get("name") or ""), text)
             except Exception as error:
