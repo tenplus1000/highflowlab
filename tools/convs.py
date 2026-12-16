@@ -120,8 +120,8 @@ def room_account(vendor: str, home: str) -> str:
                 listed = line.split("=", 1)[1].strip().strip('"')
     default = "~/.claude" if vendor == "claude" else "~/.codex"
     want = os.path.realpath(os.path.expanduser(home or default))
-    for entry in (listed or default).split(":"):
-        name, _, path = entry.strip().rpartition("=")
+    for entry in (listed or default).split(os.pathsep):   # like PATH: ";" on Windows (drive letters)
+        name, _, path = entry.strip().partition("=") if "=" in entry else ("", "", entry.strip())
         path = os.path.expanduser(path)
         if path and os.path.realpath(path) == want:
             return name or os.path.basename(path)

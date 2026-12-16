@@ -31,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import accounts  # noqa: E402
 
 BEATS_PER_BAR = 4
 MAX_SLOTS = 8

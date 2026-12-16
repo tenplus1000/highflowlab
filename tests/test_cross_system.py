@@ -124,3 +124,26 @@ def test_copied_login_never_rolls_back_another_turn(tmp_path, monkeypatch):
     assert (account / "auth.json").read_text() == "v2"
     codex_run.run(str(_fake_codex(tmp_path)), account, "hi", 30)
     assert (account / "auth.json").read_text() == "refreshed"   # this turn's own refresh does go back
+
+
+def test_youtube_import_entry_points_load(tmp_path, monkeypatch):
+    import yt_import
+    monkeypatch.setattr(yt_import, "ROOT", tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    try:
+        yt_import.ytdlp()
+    except yt_import.Stop as stop:          # nothing installed here: it says so, it does not crash
+        assert "yt-dlp" in str(stop)
+    venv = accounts.venv_program(tmp_path, "yt-dlp")
+    venv.parent.mkdir(parents=True)
+    venv.write_text("")
+    assert yt_import.ytdlp() == str(venv)
+
+
+def test_room_account_names_on_windows(monkeypatch):
+    import convs
+    monkeypatch.setattr(convs.os, "pathsep", ";")
+    monkeypatch.setenv("ROOMS_CODEX_HOMES", r"main=C:\Users\a\.codex;team=D:\codex-team")
+    monkeypatch.setattr(convs.os.path, "realpath", lambda p: p)
+    monkeypatch.setattr(convs.os.path, "expanduser", lambda p: p)
+    assert convs.room_account("codex", r"D:\codex-team") == "team"
