@@ -147,3 +147,20 @@ def test_room_account_names_on_windows(monkeypatch):
     monkeypatch.setattr(convs.os.path, "realpath", lambda p: p)
     monkeypatch.setattr(convs.os.path, "expanduser", lambda p: p)
     assert convs.room_account("codex", r"D:\codex-team") == "team"
+
+
+def test_a_login_deleted_meanwhile_is_not_brought_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_run, "use_bwrap", lambda: False)
+    monkeypatch.setattr(codex_run.os, "symlink", lambda *a, **k: (_ for _ in ()).throw(OSError("no links")))
+    account = tmp_path / "acc"
+    account.mkdir()
+    (account / "auth.json").write_text("v1")
+    prog = tmp_path / "logout"                     # refreshes its copy while the account logs out
+    prog.write_text(f"""#!{sys.executable}
+import os, pathlib
+pathlib.Path(os.environ["CODEX_HOME"], "auth.json").write_text("refreshed")
+pathlib.Path({str(account / 'auth.json')!r}).unlink()
+""")
+    prog.chmod(prog.stat().st_mode | stat.S_IEXEC)
+    codex_run.run(str(prog), account, "hi", 30)
+    assert not (account / "auth.json").exists()
