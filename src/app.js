@@ -1773,7 +1773,15 @@ const AGENT_KEY = 'highflowlab:agent';
 const agentPrefs = (() => { try { return JSON.parse(localStorage.getItem(AGENT_KEY)) || {}; } catch { return {}; } })();
 const saveAgentPrefs = () => { try { localStorage.setItem(AGENT_KEY, JSON.stringify(agentPrefs)); } catch { /* no storage */ } };
 let agentWho = agentPrefs.who || 'claude';
-let agentChoices = [];   // [{key, label, ok, room?, online?}]
+let agentChoices = [];   // [{key, label, ok, vendor?, models?, default?, room?, online?}]
+let agentConvs = [];     // saved conversations, newest first
+let agentConv = null;    // the conversation being continued, or null
+let agentSingle = agentPrefs.single !== false;   // answer once and forget (the old way)
+let agentRoomAfter = false;    // "save and put in the room": do the second half after the first reply
+let agentLoose = [];     // single-shot exchanges shown since the last conversation started: carried over when saving
+agentPrefs.models ||= {};      // the model picked for each account
+const modelOf = (c) => (c && !c.room ? agentPrefs.models[c.key] || c.default || '' : '');
+const modelLabel = (c, id) => (c?.models || []).find((m) => m.id === id)?.label || id;
 
 function say(kind, text) {
   const el = document.createElement('div');
@@ -1784,33 +1792,239 @@ function say(kind, text) {
   return el;
 }
 
-function syncWho() {
-  const box = $('#aw-who');
-  box.replaceChildren();
-  for (const c of agentChoices) {
+// A small menu under a button, in the page's own style (no browser dropdowns).
+function popMenu(anchor, items) {
+  closePop();
+  const pop = document.createElement('div');
+  pop.className = 'song-menu aw-pop';
+  for (const it of items) {
+    if (it.head) {
+      const h = document.createElement('div');
+      h.className = 'aw-pop-head';
+      h.textContent = it.head;
+      pop.append(h);
+      continue;
+    }
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `${c.room ? 'room' : ''}${c.room && !c.online ? ' off' : ''}${c.key === agentWho ? ' on' : ''}`;
-    b.textContent = c.label;
-    b.disabled = !c.ok;
-    b.title = c.room ? `房間裡的 ${c.label}：有自己的上下文，直接改歌檔${c.online ? '' : '（現在下線，訊息會留著）'}` : `${c.label}：看格子、回一次答案`;
-    b.addEventListener('click', () => { agentWho = c.key; agentPrefs.who = c.key; saveAgentPrefs(); syncWho(); });
-    box.append(b);
+    b.className = `menu-item${it.on ? ' on' : ''}${it.indent ? ' sub' : ''}`;
+    b.disabled = !!it.disabled;
+    b.innerHTML = `<span class="mi-title"></span>${it.meta ? '<span class="mi-meta"></span>' : ''}`;
+    b.querySelector('.mi-title').textContent = it.text;
+    if (it.meta) b.querySelector('.mi-meta').textContent = it.meta;
+    if (it.title) b.title = it.title;
+    b.addEventListener('click', (e) => { e.stopPropagation(); closePop(); it.click(); });
+    pop.append(b);
   }
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + window.scrollX}px`;
+  pop.style.top = `${r.bottom + 6 + window.scrollY}px`;
+  popMenu.open = pop;
+}
+function closePop() { popMenu.open?.remove(); popMenu.open = null; }
+document.addEventListener('pointerdown', (e) => { if (popMenu.open && !e.target.closest('.aw-pop')) closePop(); }, true);
+
+// A yes/no box in the page's own style; resolves to the chosen key, or null when dismissed.
+function choiceBox(text, choices) {
+  return new Promise((done) => {
+    const layer = document.createElement('div');
+    layer.className = 'aw-box-layer';
+    const box = document.createElement('div');
+    box.className = 'aw-box';
+    const p = document.createElement('p');
+    p.textContent = text;
+    const row = document.createElement('div');
+    row.className = 'aw-box-row';
+    const finish = (v) => { layer.remove(); document.removeEventListener('keydown', esc, true); done(v); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
+    for (const c of choices) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn${c.primary ? ' primary' : ''}`;
+      b.textContent = c.text;
+      b.addEventListener('click', () => finish(c.key));
+      row.append(b);
+    }
+    layer.addEventListener('pointerdown', (e) => { if (e.target === layer) finish(null); });
+    document.addEventListener('keydown', esc, true);
+    box.append(p, row);
+    layer.append(box);
+    document.body.append(layer);
+    row.querySelector('.primary, button')?.focus();
+  });
+}
+
+const current = () => agentChoices.find((c) => c.key === agentWho);
+
+function syncWho() {
+  const c = current();
+  const main = $('#aw-pick-main');
+  if (agentConv?.room) {
+    main.textContent = `房間：${agentConv.room.member}`;
+  } else if (!c) {
+    main.textContent = '沒有可用的 agent';
+  } else if (c.room) {
+    main.textContent = `房間：${c.label}`;
+  } else {
+    const m = modelOf(c);
+    main.textContent = m ? `${c.label} · ${modelLabel(c, m)}` : c.label;
+  }
+  main.title = c?.room
+    ? `房間裡的 ${c.label}：有自己的上下文，直接改歌檔${c.online ? '' : '（現在下線，訊息會留著）'}`
+    : '看格子回答。勾「單次」＝每次只回一次；不勾＝記得前面聊過的，第一句回完自動存成對話';
+  // the conversation button
+  const conv = $('#aw-conv');
+  const name = agentConv ? agentConv.name : '新對話';
+  conv.textContent = `${name.length > 10 ? `${name.slice(0, 10)}…` : name} ▾`;
+  conv.title = agentConv ? `對話：${agentConv.name}（點開換別的對話）` : '之前的對話';
+  conv.disabled = !!c?.room && !agentConv;
+  // single-shot toggle and the save button
+  $('#aw-single').checked = agentSingle;
+  $('#aw-single').disabled = !!c?.room || !!agentConv?.room;
+  const saveMain = $('#aw-save-main');
+  const saveArrow = $('#aw-save-arrow');
+  const forRoom = !!c?.room || !!agentConv?.room;
+  saveMain.disabled = forRoom || (!!agentConv && !roomHere());
+  saveArrow.hidden = !!agentConv;
+  saveArrow.disabled = forRoom || !roomHere();
+  saveMain.textContent = agentConv ? (agentConv.room ? '已在房間' : '叫進房間') : '存成對話';
+  saveMain.title = forRoom ? '房間成員本來就有自己的對話'
+    : agentConv ? `把這個對話叫進 ${roomHere()?.name || '房間'}，之後在房間裡 @ 它`
+      : '從下一句開始記住前面聊過的，第一句回完存成對話（剛才單次的內容會帶過去）';
+}
+const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null);
+
+function pickMenu() {
+  const items = [];
+  for (const c of agentChoices.filter((x) => !x.room)) {
+    items.push({ head: `${c.label}${c.ok ? '' : '（沒有設定好）'}` });
+    for (const m of c.models || []) {
+      items.push({ text: m.label, indent: true, disabled: !c.ok, on: c.key === agentWho && modelOf(c) === m.id,
+        click: () => pickAccount(c, m.id) });
+    }
+  }
+  const members = agentChoices.filter((x) => x.room);
+  if (members.length) {
+    items.push({ head: `房間成員（${roomHere()?.name || ''}）` });
+    for (const c of members) items.push({ text: c.label, meta: c.online ? '' : '下線中，訊息會留著', indent: true, on: c.key === agentWho && !agentConv, click: () => pickRoom(c) });
+  }
+  popMenu($('#aw-pick-main'), items);
+}
+
+function pickAccount(c, model) {
+  agentPrefs.models[c.key] = model;
+  // a saved conversation stays with its account: another account starts a new conversation
+  if (agentConv && agentConv.backend !== c.key) { leaveConv(); say('it', `換成 ${c.label}，接下來是新的對話`); }
+  agentWho = c.key;
+  agentPrefs.who = c.key;
+  saveAgentPrefs();
+  syncWho();
+}
+
+function pickRoom(c) {
+  if (agentConv) leaveConv();
+  agentWho = c.key;
+  agentPrefs.who = c.key;
+  saveAgentPrefs();
+  syncWho();
+}
+
+function leaveConv() { agentConv = null; agentRoomAfter = false; agentLoose = []; }
+
+function convMenu() {
+  const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv, click: () => { if (agentConv) { leaveConv(); say('it', '開始新的對話'); } syncWho(); } }];
+  for (const v of agentConvs) {
+    const who = agentChoices.find((c) => c.key === v.backend);
+    items.push({ text: v.name, on: agentConv?.id === v.id,
+      meta: v.room ? `在房間：${v.room.member}` : `${who?.label || v.backend} · ${modelLabel(who, v.model) || '預設'} · ${v.updated.slice(5, 16).replace('T', ' ')}`,
+      click: () => useConv(v) });
+  }
+  popMenu($('#aw-conv'), items);
+}
+
+function useConv(v) {
+  agentConv = v;
+  agentRoomAfter = false;
+  agentLoose = [];
+  if (!v.room) {
+    agentWho = v.backend;
+    agentPrefs.who = v.backend;
+    if (v.model) agentPrefs.models[v.backend] = v.model;
+    agentSingle = false;
+    agentPrefs.single = false;
+  }
+  saveAgentPrefs();
+  say('it', v.room ? `「${v.name}」在房間裡叫 ${v.room.member}，接下來的話送到房間給它` : `接回對話「${v.name}」（前面聊過的它記得，這裡不重播）`);
+  syncWho();
 }
 
 async function loadAgents() {
   try {
     const d = await (await fetch('/api/agent')).json();
     agentChoices = (d.backends || []).map((b) => ({ ...b }));
+    agentChoices.roomInfo = d.room || null;
     for (const m of d.room?.members || []) agentChoices.push({ key: `room:${m.name}`, label: m.name, ok: true, room: true, online: m.online });
-    if (d.room?.id) $('#agent-state').textContent = `房間成員在 ${d.room.name}（${d.room.id}）`;
+    agentConvs = d.convs || [];
+    if (agentConv) agentConv = agentConvs.find((v) => v.id === agentConv.id) || agentConv;
+    $('#agent-state').textContent = d.room?.id ? `在 ${d.room.name}（${d.room.id}）` : '';
   } catch {
     agentChoices = [];
     $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
   }
   if (!agentChoices.some((c) => c.key === agentWho && c.ok)) agentWho = agentChoices.find((c) => c.ok)?.key || agentWho;
   syncWho();
+}
+
+$('#aw-pick-main').addEventListener('click', pickMenu);
+$('#aw-pick-arrow').addEventListener('click', pickMenu);
+$('#aw-conv').addEventListener('click', convMenu);
+$('#aw-single').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  // turning "single" back on while what was said is not saved anywhere: ask before losing it
+  if (on && !agentConv && agentLoose.length && !agentSingle) {
+    e.target.checked = false;
+    const pick = await choiceBox('剛才聊的還沒存成對話。改成單次的話：', [
+      { key: 'save', text: '存成對話', primary: true }, { key: 'drop', text: '捨棄' }, { key: null, text: '取消' }]);
+    if (pick === null) return;
+    if (pick === 'save') { say('it', '下一句會把剛才聊的一起存成對話'); syncWho(); return; }
+    agentLoose = [];
+  }
+  if (on && agentConv && !agentConv.room) { say('it', `離開對話「${agentConv.name}」（已存，從對話選單可以接回）`); leaveConv(); }
+  agentSingle = on;
+  agentPrefs.single = on;
+  saveAgentPrefs();
+  syncWho();
+});
+$('#aw-save-main').addEventListener('click', () => (agentConv ? callIntoRoom() : startSaving(false)));
+$('#aw-save-arrow').addEventListener('click', () => popMenu($('#aw-save-arrow'), [
+  { text: '存成對話', meta: '只存，不進房間', click: () => startSaving(false) },
+  { text: '存成對話並放進房間', meta: roomHere() ? `回完第一句就進 ${roomHere().name}` : '這個寫歌器沒有接著房間', disabled: !roomHere(), click: () => startSaving(true) },
+]));
+
+function startSaving(intoRoom) {
+  agentSingle = false;
+  agentPrefs.single = false;
+  saveAgentPrefs();
+  agentRoomAfter = intoRoom;
+  say('it', `下一句開始存成對話${agentLoose.length ? '（剛才單次的內容會一起帶過去）' : ''}${intoRoom ? '，回完就叫進房間' : ''}`);
+  syncWho();
+}
+
+async function callIntoRoom() {
+  if (!agentConv || agentConv.room) return;
+  try {
+    const res = await fetch(`/api/agent/convs/${agentConv.id}/room`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const out = await res.json();
+    if (!res.ok) { say('err', `進不了房間：${out.error}`); return; }
+    agentConv = out;
+    agentConvs = [out, ...agentConvs.filter((v) => v.id !== out.id)];
+    say('it', `「${out.name}」進了 ${roomHere()?.name || '房間'}，叫 ${out.room.member}；接下來的話送到房間給它`);
+    await loadAgents();
+  } catch (err) {
+    say('err', `進不了房間：${err.message || err}`);
+  }
 }
 
 function syncSelectionNote() {
@@ -1892,12 +2106,16 @@ $('#agent-msg').addEventListener('keydown', (e) => {
 async function sendAgent() {
   const text = $('#agent-msg').value.trim();
   if (!text || agentBusy) return;
-  const choice = agentChoices.find((c) => c.key === agentWho);
+  // a saved conversation that went into the room is a room member now
+  const choice = agentConv?.room ? { key: `room:${agentConv.room.member}`, label: agentConv.room.member, ok: true, room: true, online: true }
+    : agentChoices.find((c) => c.key === agentWho);
   if (!choice?.ok) { say('err', '先選一個 agent'); return; }
   const selection = selectionText(song, picked);
   say('me', text + (selection ? `\n（附上選的 ${picked.size} 格）` : ''));
   $('#agent-msg').value = '';
   if (choice.room) { await sendToRoom(choice, text, selection); return; }
+  const model = modelOf(choice);
+  const history = !agentSingle && !agentConv && agentLoose.length ? agentLoose.join('\n') : '';
   agentBusy = true;
   agentDot.classList.add('busy');
   $('#agent-send').disabled = true;
@@ -1909,11 +2127,20 @@ async function sendAgent() {
     const res = await fetch('/api/agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ backend: choice.key, grid: gridText(song), selection,
-        message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '' }),
+      body: JSON.stringify({ backend: choice.key, model, grid: gridText(song), selection,
+        message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '',
+        single: agentSingle, conv: agentConv?.id || '', history }),
     });
     const out = await res.json();
     wait.remove();
+    if (out.conv && !agentSingle) {
+      const fresh = !agentConv;
+      agentConv = out.conv;
+      agentConvs = [out.conv, ...agentConvs.filter((v) => v.id !== out.conv.id)];
+      agentLoose = [];
+      if (fresh) say('it', `存成對話「${out.conv.name}」`);
+      syncWho();
+    }
     if (!out.ok) { say('err', `沒有改：${out.error}`); return; }
     remember('agent', { who: choice.key, message: text });
     const r = applyAgent(song, out.result);
@@ -1921,7 +2148,9 @@ async function sendAgent() {
     syncControls();
     changed();
     const secs = Math.round((performance.now() - started) / 1000);
-    say('it', `${out.result.reply || '改好了'}\n（${choice.label}，改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
+    say('it', `${out.result.reply || '改好了'}\n（${choice.label} · ${modelLabel(choice, model) || '預設'}，改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
+    if (agentSingle) agentLoose.push(`使用者：${text}`, `助手：${out.result.reply || '（改了格子）'}`);
+    if (agentRoomAfter && agentConv && !agentConv.room) { agentRoomAfter = false; await callIntoRoom(); }
     if (agentWin.hidden) agentDot.classList.add('unread');
   } catch (err) {
     wait.remove();
@@ -2277,6 +2506,7 @@ dock.addEventListener('click', (e) => {
   if (what === 'merge') toggleMerge();
   if (what === 'layer') addLayer();
   if (what === 'flip') flipLayers();
+  if (what === 'agent') (agentWin.hidden ? openAgent() : (agentWin.hidden = true));
 });
 
 // ---------- the song menu ----------

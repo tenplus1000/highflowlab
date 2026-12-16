@@ -1065,6 +1065,29 @@ body.singing .grid .cell { cursor: crosshair; }
 .aw-head { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; touch-action: none; }
 .aw-title { font: 700 13px var(--font-latin); color: var(--accent); letter-spacing: 0.06em; }
 .aw-who { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+.aw-split { display: inline-flex; min-width: 0; }
+.aw-split > button { border: 0; background: rgba(255, 255, 255, 0.07); color: var(--text); font: 600 12px var(--font); padding: 5px 10px; cursor: pointer; }
+.aw-split > button:first-child { border-radius: 999px 0 0 999px; min-width: 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-split > .aw-arrow { border-radius: 0 999px 999px 0; padding: 5px 8px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.aw-split > .aw-arrow[hidden] { display: none; }
+.aw-split > button:only-child, .aw-split > button:first-child:has(+ .aw-arrow[hidden]) { border-radius: 999px; }
+.aw-split > button:hover:not(:disabled) { background: rgba(98, 227, 204, 0.18); }
+.aw-split > button:disabled { opacity: 0.4; cursor: default; }
+#aw-pick { flex: 1; }
+.aw-conv { border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.05); color: var(--muted); font: 12px var(--font); padding: 5px 10px; cursor: pointer; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-conv:hover:not(:disabled) { color: var(--text); }
+.aw-conv:disabled { opacity: 0.4; cursor: default; }
+.aw-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.aw-single { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.aw-single input { accent-color: var(--accent); }
+.aw-pop { position: absolute; z-index: 60; max-height: 56vh; }
+.aw-pop-head { padding: 8px 12px 2px; font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+.menu-item.sub { padding-left: 22px; }
+.menu-item:disabled { opacity: 0.4; cursor: default; }
+.aw-box-layer { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; }
+.aw-box { width: min(360px, calc(100vw - 32px)); padding: 18px; border-radius: 16px; background: var(--panel, #12201f); box-shadow: 0 0 0 1px var(--line), 0 24px 50px -18px rgba(0, 0, 0, 0.9); }
+.aw-box p { margin: 0 0 14px; line-height: 1.6; }
+.aw-box-row { display: flex; gap: 8px; justify-content: flex-end; }
 .aw-who button {
   border: 0;
   border-radius: 999px;

@@ -7,8 +7,12 @@
     GET  /api/beats/<id>            → the beat file
     GET  /api/beats/<id>/bpm        → {"bpm", "note"} | {"error"}          (tempo found from the audio)
     PUT  /api/beats/<id>?name=<f>   raw audio → {"ok": true}
-    GET  /api/agent                 → {"available", "backends": [{key, label, ok}], "room": {id, name, members}}
-    POST /api/agent                 {"backend", "grid", "message", "lyrics", "selection"} → {"ok": ..., "result" | "error"}
+    GET  /api/agent                 → {"available", "backends": [{key, label, vendor, ok, models, default}],
+                                       "room": {id, name, members}, "convs": [saved conversations]}
+    POST /api/agent                 {"backend", "model", "grid", "message", "lyrics", "selection",
+                                     "single", "conv", "history"} → {"ok", "result" | "error", "conv"?}
+    POST /api/agent/convs/<id>/room → the conversation, now a member of the room this page is linked to
+    POST /api/agent/convs/<id>/rename {"name"} → the conversation
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
@@ -29,6 +33,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
+import convs  # noqa: E402
 import room_bridge  # noqa: E402
 import songs  # noqa: E402
 
@@ -88,7 +93,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         parts, query = self.route()
         if parts == ["api", "agent"]:
-            self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "room": room_bridge.room()})
+            self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "room": room_bridge.room(),
+                                 "convs": convs.listing()})
             return
         if parts == ["api", "agent", "room"]:
             q = parse_qs(query)
@@ -248,8 +254,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parts == ["api", "agent"]:
             out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")),
-                            str(body.get("backend") or "codex"), str(body.get("selection", "")))
+                            str(body.get("backend") or "codex"), str(body.get("selection", "")),
+                            str(body.get("model") or ""), str(body.get("conv") or ""), body.get("single", True) is not False,
+                            str(body.get("history") or ""))
             self.send_json(200, out)
+            return
+        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename"):
+            try:
+                if parts[4] == "rename":
+                    self.send_json(200, convs.rename(parts[3], str(body.get("name") or "")))
+                    return
+                conv = convs.get(parts[3])
+                here = room_bridge.room()
+                if not here.get("id"):
+                    raise RuntimeError("這個寫歌器沒有接著房間")
+                conf = agent.settings()
+                home = conf[conv["vendor"]].get(conv["backend"], "")
+                home = home or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
+                taken = {m["name"] for m in here.get("members", [])}
+                self.send_json(200, convs.call_into_room(parts[3], here["id"], taken, home))
+            except (ValueError, OSError, RuntimeError) as error:
+                self.send_json(400, {"error": str(error)})
             return
         if parts == ["api", "agent", "room"]:
             try:

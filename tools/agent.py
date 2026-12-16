@@ -21,7 +21,11 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
+
+import accounts
+import convs
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "data" / "agent-log.jsonl"
@@ -125,6 +129,7 @@ def settings() -> dict:
         "claude": _homes(env.get("HFL_CLAUDE_HOMES", ""), {"claude": ""}),
         "codex_model": env.get("HFL_CODEX_MODEL", ""),
         "claude_model": env.get("HFL_CLAUDE_MODEL", "sonnet"),
+        "claude_model_set": bool(env.get("HFL_CLAUDE_MODEL")),
         "timeout": float(env.get("HFL_AGENT_TIMEOUT", env.get("HFL_CODEX_TIMEOUT", "300")) or 300),
     }
 
@@ -134,16 +139,19 @@ def label(key: str) -> str:
 
 
 def backends() -> list:
-    """[{key, label, ok}] in the order the page shows them."""
+    """[{key, label, vendor, ok, models, default}] in the order the page shows them (accounts.py)."""
     conf = settings()
-    out = []
-    for key, home in conf["claude"].items():
-        creds = Path(home or Path.home() / ".claude") / ".credentials.json"
-        out.append({"key": key, "label": label(key), "ok": bool(claude_binary()) and creds.is_file()})
-    for key, home in conf["codex"].items():
-        ok = bool(home) and (Path(home) / "auth.json").is_file() and shutil.which("bwrap") is not None and bool(codex_binary())
-        out.append({"key": key, "label": label(key), "ok": ok})
-    return out
+    rows = accounts.accounts(conf["claude"], conf["codex"],
+                             claude_ok=lambda home: bool(claude_binary()),
+                             codex_ok=lambda home: shutil.which("bwrap") is not None and bool(codex_binary()))
+    for r in rows:   # a model set in local.env wins over the account's own default
+        if r["vendor"] == "claude" and conf.get("claude_model_set"):
+            r["default"] = conf["claude_model"]
+        if r["vendor"] == "codex" and conf["codex_model"]:
+            r["default"] = conf["codex_model"]
+        if r["default"] and r["default"] not in {m["id"] for m in r["models"]}:
+            r["models"] = [{"id": r["default"], "label": r["default"]}] + r["models"]
+    return rows
 
 
 def available() -> bool:
@@ -188,10 +196,16 @@ def _node_root(codex: str) -> Path:
     raise RuntimeError("找不到 codex 用的 node")
 
 
-def command(codex: str, home: str, model: str, schema_file: str) -> list:
+def command(codex: str, home: str, model: str, schema_file: str, thread: str = "", persist: bool = False) -> list:
+    """The sandboxed `codex exec` line. persist: keep the thread in the account's own sessions folder
+    (so it can be resumed, here or by the room); thread: resume that thread instead of starting one."""
     node = _node_root(codex)
     inner = node / "bin" / "codex"
     program = str(inner) if inner.exists() else "codex"
+    sessions = []
+    if persist:
+        (Path(home) / "sessions").mkdir(parents=True, exist_ok=True)
+        sessions = ["--bind", str(Path(home) / "sessions"), "/cx/sessions"]
     keep = []
     for name in HOME_KEEP:
         path = Path(home) / name
@@ -209,14 +223,15 @@ def command(codex: str, home: str, model: str, schema_file: str) -> list:
         "--ro-bind", "/etc/nsswitch.conf", "/etc/nsswitch.conf",
         "--ro-bind", str(node), str(node),
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-        "--tmpfs", "/cx", *keep,
+        "--tmpfs", "/cx", *keep, *sessions,
         "--ro-bind", schema_file, "/schema.json",
         "--setenv", "PATH", f"{node}/bin:/usr/bin",
         "--setenv", "HOME", "/tmp",
         "--setenv", "CODEX_HOME", "/cx",
         "--chdir", "/tmp",
-        program, "exec", "--json", "--ephemeral", "--skip-git-repo-check",
-        "--sandbox", "read-only", "--ignore-user-config", "--ignore-rules",
+        program, "exec", *(["resume", thread] if thread else []), "--json", *([] if persist else ["--ephemeral"]),
+        "--skip-git-repo-check", *([] if thread else ["--sandbox", "read-only"]), "-c", 'sandbox_mode="read-only"',
+        "--ignore-user-config", "--ignore-rules",
         "-c", 'web_search="disabled"', "-c", "tools.web_search=false",
         "--output-schema", "/schema.json",
     ]
@@ -243,18 +258,25 @@ def log(row: dict) -> None:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _claude(text: str, home: str, model: str, timeout: float):
-    """(answer JSON text, usage, error)."""
+def _claude(text: str, home: str, model: str, timeout: float, session: str = "", cwd: str = "", resume: bool = False):
+    """(answer JSON text, usage, error). session: keep the conversation under this id (resume: it exists)."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDE_CONFIG_DIR", "CLAUDECODE", "CLAUDE_PID") and not k.startswith("CLAUDE_CODE_")}
     if home:
         env["CLAUDE_CONFIG_DIR"] = home
     cmd = [claude_binary() or "claude", "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
-           "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+           "--tools", "", "--strict-mcp-config", "--setting-sources", ""]
+    if session:
+        cmd += ["--resume", session] if resume else ["--session-id", session]
+    else:
+        cmd += ["--no-session-persistence"]
     if model:
         cmd += ["--model", model]
-    with tempfile.TemporaryDirectory(prefix="hfl-claude-") as cwd:
+    if cwd:
         result = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=timeout, cwd=cwd, env=env)
+    else:
+        with tempfile.TemporaryDirectory(prefix="hfl-claude-") as tmp:
+            result = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=timeout, cwd=tmp, env=env)
     try:
         out = json.loads(result.stdout or "{}")
     except json.JSONDecodeError:
@@ -264,12 +286,12 @@ def _claude(text: str, home: str, model: str, timeout: float):
     return json.dumps(out["structured_output"], ensure_ascii=False), {**(out.get("usage") or {}), "cost_usd": out.get("total_cost_usd")}, ""
 
 
-def _codex(text: str, home: str, model: str, timeout: float):
-    """(answer JSON text, usage, error)."""
+def _codex(text: str, home: str, model: str, timeout: float, thread: str = "", persist: bool = False):
+    """(answer JSON text, usage, error, thread id)."""
     schema_path = Path("/dev/shm") / f"hfl-schema-{os.getpid()}-{time.time_ns()}.json"
     schema_path.write_text(json.dumps(SCHEMA), encoding="utf-8")
     try:
-        result = subprocess.run(command(codex_binary(), home, model, str(schema_path)),
+        result = subprocess.run(command(codex_binary(), home, model, str(schema_path), thread, persist),
                                 input=text, text=True, capture_output=True, timeout=timeout)
     finally:
         schema_path.unlink(missing_ok=True)
@@ -279,8 +301,10 @@ def _codex(text: str, home: str, model: str, timeout: float):
             events.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-    answer, usage = "", {}
+    answer, usage, tid = "", {}, thread
     for event in events:
+        if event.get("type") == "thread.started":
+            tid = event.get("thread_id") or tid
         if event.get("type") == "item.completed" and (event.get("item") or {}).get("type") == "agent_message":
             answer = event["item"].get("text", "") or answer
         if event.get("type") == "turn.completed":
@@ -290,45 +314,78 @@ def _codex(text: str, home: str, model: str, timeout: float):
         for event in events:
             if event.get("type") in ("error", "turn.failed"):
                 detail = json.dumps(event, ensure_ascii=False)[:600]
-        return "", usage, detail or "Codex 沒有回答"
-    return answer, usage, ""
+        return "", usage, detail or "Codex 沒有回答", tid
+    return answer, usage, "", tid
 
 
-def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", selection: str = "") -> dict:
-    """One agent turn. Returns {"ok": True, "result": {...}} or {"ok": False, "error": "..."}."""
+def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", selection: str = "",
+        model: str = "", conv: str = "", single: bool = True, history: str = "") -> dict:
+    """One agent turn. single: answer once and forget (the old way). Otherwise the turn belongs to a
+    conversation: `conv` continues one, no `conv` starts one (saved at once, named from the message).
+    history: earlier single-shot exchanges to carry into a conversation that starts now.
+    Returns {"ok": True, "result": {...}, "conv": {...}?} or {"ok": False, "error": "..."}."""
     conf = settings()
     started = time.time()
-    is_claude = backend in conf["claude"]
-    model = conf["claude_model"] if is_claude else conf["codex_model"]
+    rows = {b["key"]: b for b in backends()}
+    current = None
+    if conv:
+        try:
+            current = convs.get(conv)
+        except (OSError, ValueError):
+            return {"ok": False, "error": "找不到這個對話"}
+        if current.get("room"):
+            return {"ok": False, "error": f"這個對話已經在房間裡（{current['room']['member']}），從房間成員跟它講"}
+        backend = current["backend"]
+    info = rows.get(backend)
+    if not info or not info["ok"]:
+        return {"ok": False, "error": f"{label(backend)} 沒有設定好（找不到登入檔或指令）"}
+    is_claude = info["vendor"] == "claude"
+    if current and current["vendor"] != info["vendor"]:
+        return {"ok": False, "error": "對話不能換廠商"}
+    model = model or (current or {}).get("model") or info["default"]
     row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "backend": backend, "model": model or "default",
-           "message": message, "lyrics_chars": len(lyrics), "grid_chars": len(grid_text), "selection": selection}
-    ready = {b["key"]: b["ok"] for b in backends()}
-    if not ready.get(backend):
-        row.update(ok=False, error=f"{label(backend)} 沒有設定好（找不到登入檔或指令）")
-        log(row)
-        return {"ok": False, "error": row["error"]}
+           "message": message, "lyrics_chars": len(lyrics), "grid_chars": len(grid_text), "selection": selection,
+           "single": single, "conv": conv}
     text = prompt(grid_text, message, lyrics, selection)
+    if history.strip() and not conv:
+        text = "## 先前的對話（照這個脈絡接著聊）\n" + history.strip() + "\n\n" + text
+    if not single and not current:
+        current = convs.create(backend, info["vendor"], model, convs.name_from(message or lyrics))
+        row["conv"] = current["id"]
     name = "Claude" if is_claude else "Codex"
+    home = conf["claude" if is_claude else "codex"][backend]
     try:
         if is_claude:
-            answer, usage, error = _claude(text, conf["claude"][backend], model, conf["timeout"])
+            session, resume = "", False
+            if current:
+                resume = bool(current["session"])
+                session = current["session"] or str(uuid.uuid4())
+            answer, usage, error = _claude(text, home, model, conf["timeout"], session, current["cwd"] if current else "", resume)
+            if current and not error:
+                current["session"] = session
         else:
-            answer, usage, error = _codex(text, conf["codex"][backend], model, conf["timeout"])
+            answer, usage, error, tid = _codex(text, home, model, conf["timeout"],
+                                               current["session"] if current else "", persist=bool(current))
+            if current and tid:
+                current["session"] = tid
     except subprocess.TimeoutExpired:
         row.update(ok=False, error="timeout", seconds=round(time.time() - started, 1))
         log(row)
         return {"ok": False, "error": f"{name} 超過 {int(conf['timeout'])} 秒沒有回應"}
     row.update(seconds=round(time.time() - started, 1), usage=usage)
+    if current:
+        current["model"] = model
+        convs.save(current)
     if error:
         row.update(ok=False, error=error)
         log(row)
-        return {"ok": False, "error": error}
+        return {"ok": False, "error": error, "conv": current}
     try:
         parsed = json.loads(answer.strip().removeprefix("```json").removesuffix("```").strip())
     except json.JSONDecodeError as err:
         row.update(ok=False, error=f"回答不是 JSON：{err}", answer=answer[:2000])
         log(row)
-        return {"ok": False, "error": row["error"]}
+        return {"ok": False, "error": row["error"], "conv": current}
     row.update(ok=True, reply=parsed.get("reply", ""), bars=len(parsed.get("bars") or []), answer=answer)
     log(row)
-    return {"ok": True, "result": parsed}
+    return {"ok": True, "result": parsed, "conv": current}

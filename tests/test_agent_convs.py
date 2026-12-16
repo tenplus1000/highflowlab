@@ -1,0 +1,68 @@
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import accounts  # noqa: E402
+import convs  # noqa: E402
+
+
+def make_codex(tmp, name, models, default=None, signed_in=True):
+    home = tmp / name
+    home.mkdir()
+    if signed_in:
+        (home / "auth.json").write_text("{}")
+    (home / "models_cache.json").write_text(json.dumps({"models": models}))
+    if default:
+        (home / "config.toml").write_text(f'model = "{default}"\n[profiles.x]\nmodel = "other"\n')
+    return home
+
+
+def test_codex_models_listed_hidden_dropped_and_sorted(tmp_path):
+    home = make_codex(tmp_path, "c1", [
+        {"slug": "b", "display_name": "B", "visibility": "list", "priority": 2},
+        {"slug": "hidden", "visibility": "hide", "priority": 0},
+        {"slug": "a", "display_name": "A", "visibility": "list", "priority": 1},
+    ], default="b")
+    rows = accounts.accounts({}, {"codex1": str(home)})
+    assert rows[0]["models"] == [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]
+    assert rows[0]["default"] == "b"          # top-level model only, not a profile's
+    assert rows[0]["vendor"] == "codex" and rows[0]["ok"] is True
+    assert rows[0]["label"] == "codex 1"
+
+
+def test_account_not_signed_in_is_not_ok(tmp_path):
+    home = make_codex(tmp_path, "c2", [{"slug": "a", "visibility": "list"}], signed_in=False)
+    assert accounts.accounts({}, {"acct2": str(home)})[0]["ok"] is False
+
+
+def test_claude_models_and_default(tmp_path):
+    home = tmp_path / "cl"
+    home.mkdir()
+    (home / "settings.json").write_text(json.dumps({"model": "opus"}))
+    row = accounts.accounts({"claude1": str(home)}, {})[0]
+    assert [m["id"] for m in row["models"]] == ["opus", "sonnet", "haiku", "fable"]
+    assert row["default"] == "opus" and row["vendor"] == "claude"
+
+
+def test_conversation_names_and_room_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    assert convs.name_from("  把第二句\n改成一樣 ") == "把第二句"
+    assert convs.name_from("一" * 20) == "一" * 16 + "…"
+    c = convs.create("claude1", "claude", "haiku", "測試：暗號「鯨魚」")
+    assert convs.get(c["id"])["backend"] == "claude1" and Path(c["cwd"]).is_dir()
+    assert convs.member_name(c, set()) == "測試暗號鯨魚"
+    assert convs.member_name(c, {"測試暗號鯨魚"}) == "測試暗號鯨魚2"
+    assert [v["id"] for v in convs.listing()] == [c["id"]]
+    assert convs.rename(c["id"], "新名字")["name"] == "新名字"
+
+
+def test_cannot_call_into_room_before_first_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    c = convs.create("codex1", "codex", "", "x")
+    try:
+        convs.call_into_room(c["id"], "R1", set(), str(tmp_path))
+    except ValueError as err:
+        assert "還沒聊過" in str(err)
+    else:
+        raise AssertionError("should refuse")

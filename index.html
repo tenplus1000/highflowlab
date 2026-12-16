@@ -241,6 +241,7 @@
   <button type="button" data-do="layer" title="選的格子加一層重疊的聲音（O）">重疊</button>
   <button type="button" data-do="flip" title="選的格子上下層對調（Shift+O）">上下換</button>
   <button type="button" data-do="cut" title="刪掉選的格子，這段後面往前補（Shift+Delete）">刪格</button>
+  <button type="button" data-do="agent" title="跟 agent 講話（它會看到你選的格子）">Agent</button>
 </div>
 
 <button type="button" id="agent-dot" class="agent-dot" title="跟 agent 講話（它會看到你選的格子）" aria-label="跟 agent 講話"><span></span></button>
@@ -248,14 +249,19 @@
 <div id="agent-win" class="agent-win" hidden>
   <div class="aw-head" title="拖這裡移動">
     <span class="aw-title">Agent</span>
-    <div id="aw-who" class="aw-who"></div>
+    <span class="aw-split" id="aw-pick"><button type="button" id="aw-pick-main"></button><button type="button" class="aw-arrow" id="aw-pick-arrow" title="換帳號、模型或房間成員">▾</button></span>
+    <button type="button" class="aw-conv" id="aw-conv" title="之前的對話"></button>
     <button type="button" class="aw-close" id="aw-close" aria-label="收起來">×</button>
   </div>
   <div id="agent-log" class="agent-log"></div>
   <div id="aw-sel" class="aw-sel"></div>
   <textarea id="agent-msg" spellcheck="false" placeholder="例如：把第二句改成跟第一句一樣的排法。也可以直接貼四拍稿"></textarea>
   <div class="agent-actions">
-    <span id="agent-state" class="label"></span>
+    <div class="aw-left">
+      <span id="agent-state" class="label"></span>
+      <span class="aw-split" id="aw-save"><button type="button" id="aw-save-main">存成對話</button><button type="button" class="aw-arrow" id="aw-save-arrow" title="其他存法">▾</button></span>
+      <label class="aw-single" title="勾：每次只回一次、不記前面聊過的。不勾：記得前面聊過的，第一句回完就自動存成對話"><input type="checkbox" id="aw-single"> 單次</label>
+    </div>
     <button type="button" class="btn primary" id="agent-send">送出</button>
   </div>
 </div>
