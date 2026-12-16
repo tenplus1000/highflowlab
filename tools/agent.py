@@ -139,7 +139,7 @@ def backends() -> list:
     out = []
     for key, home in conf["claude"].items():
         creds = Path(home or Path.home() / ".claude") / ".credentials.json"
-        out.append({"key": key, "label": label(key), "ok": bool(shutil.which("claude")) and creds.is_file()})
+        out.append({"key": key, "label": label(key), "ok": bool(claude_binary()) and creds.is_file()})
     for key, home in conf["codex"].items():
         ok = bool(home) and (Path(home) / "auth.json").is_file() and shutil.which("bwrap") is not None and bool(codex_binary())
         out.append({"key": key, "label": label(key), "ok": ok})
@@ -148,6 +148,15 @@ def backends() -> list:
 
 def available() -> bool:
     return any(b["ok"] for b in backends())
+
+
+def claude_binary() -> str:
+    """The claude program; a launcher that starts this without a login shell has no ~/.local/bin on PATH."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    local = Path.home() / ".local" / "bin" / "claude"
+    return str(local) if local.is_file() else ""
 
 
 def codex_binary() -> str:
@@ -240,7 +249,7 @@ def _claude(text: str, home: str, model: str, timeout: float):
            if k not in ("CLAUDE_CONFIG_DIR", "CLAUDECODE", "CLAUDE_PID") and not k.startswith("CLAUDE_CODE_")}
     if home:
         env["CLAUDE_CONFIG_DIR"] = home
-    cmd = ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
+    cmd = [claude_binary() or "claude", "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
            "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
     if model:
         cmd += ["--model", model]
