@@ -2188,26 +2188,59 @@ async function sendToRoom(choice, text, selection) {
     return;
   }
   const wait = say('wait', `已送到房間，等 ${name} 回${choice.online ? '' : '（它現在下線，上線後才會看到）'}`);
+  // One watcher per member: messages sent while it is still answering wait in line, and each of
+  // its answers (by room seq, shown once) settles the oldest one, however the answers arrive.
+  let w = roomWatch.get(name);
+  if (!w) { w = { since: seq, waits: [] }; roomWatch.set(name, w); }
+  w.waits.push(wait);
+  w.until = Date.now() + 30 * 60 * 1000;
+  keepWatches();
   agentDot.classList.add('busy');
-  const until = Date.now() + 30 * 60 * 1000;
-  const poll = async () => {
-    try {
-      const d = await (await fetch(`/api/agent/room?name=${encodeURIComponent(name)}&since=${seq}`)).json();
-      // two messages to the same member wait side by side and both see its answers: show each answer once
-      const fresh = (d.replies || []).filter((r) => !roomShown.has(r.seq));
-      if (fresh.length || d.replies?.some((r) => roomShown.has(r.seq))) {
-        wait.remove();
-        agentDot.classList.remove('busy');
-        for (const r of fresh) { roomShown.add(r.seq); say('it', `${name}：${r.text.replace(/^@\S+\s*/, '')}`); }
-        if (agentWin.hidden) agentDot.classList.add('unread');
-        return;
-      }
-    } catch { /* keep trying */ }
-    if (Date.now() < until) setTimeout(poll, 3000);
-    else { wait.remove(); agentDot.classList.remove('busy'); say('err', `${name} 30 分鐘沒有回，房間裡看得到後續`); }
-  };
-  setTimeout(poll, 3000);
+  if (!w.running) { w.running = true; setTimeout(() => watchRoom(name), 3000); }
 }
+
+const roomWatch = new Map();   // member name -> {since, waits: [elements], until, running}
+// Kept across a reload: a page reloaded right after sending still picks up the answers.
+function keepWatches() {
+  const out = {};
+  for (const [name, w] of roomWatch) out[name] = { since: w.since, n: w.waits.length, until: w.until };
+  localStorage.setItem('hfl-room-watch', JSON.stringify(out));
+}
+function resumeWatches() {
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem('hfl-room-watch') || '{}'); } catch { /* none */ }
+  for (const [name, k] of Object.entries(kept)) {
+    if (!(k.n > 0) || Date.now() > k.until || roomWatch.has(name)) continue;
+    const waits = Array.from({ length: k.n }, () => say('wait', `等 ${name} 回（重新整理前送出的）`));
+    roomWatch.set(name, { since: k.since, waits, until: k.until, running: true });
+    agentDot.classList.add('busy');
+    watchRoom(name);
+  }
+}
+async function watchRoom(name) {
+  const w = roomWatch.get(name);
+  try {
+    const d = await (await fetch(`/api/agent/room?name=${encodeURIComponent(name)}&since=${w.since}`)).json();
+    for (const r of d.replies || []) {
+      w.since = Math.max(w.since, r.seq);
+      if (roomShown.has(r.seq)) continue;
+      roomShown.add(r.seq);
+      w.waits.shift()?.remove();
+      say('it', `${name}：${r.text.replace(/^@\S+\s*/, '')}`);
+      if (agentWin.hidden) agentDot.classList.add('unread');
+      // one answer may cover several messages: the rest wait a little longer, not half an hour
+      if (w.waits.length) w.until = Math.min(w.until, Date.now() + 5 * 60 * 1000);
+    }
+    keepWatches();
+  } catch { /* keep trying */ }
+  if (w.waits.length && Date.now() < w.until) { setTimeout(() => watchRoom(name), 3000); return; }
+  if (w.waits.length) say('err', `${name} 沒有再回，房間裡看得到後續`);
+  for (const el of w.waits) el.remove();
+  roomWatch.delete(name);
+  keepWatches();
+  if (![...roomWatch.values()].length) agentDot.classList.remove('busy');
+}
+resumeWatches();
 
 // ---------- save / load files ----------
 

@@ -54,7 +54,7 @@ def room() -> dict:
 def send(name: str, text: str) -> int:
     """Post as the writer, @-ing `name`; returns the post's seq."""
     c = conf()
-    out = _call("POST", f"/api/rooms/{c['room']}/post", text=f"@{name} {text}")
+    out = _call("POST", f"/api/rooms/{c['room']}/post", text=f"@{name} {text}", via="寫歌器頁面")
     return int(out.get("seq") or 0)
 
 

@@ -12,6 +12,7 @@ room tool's internal format, so everything about them lives in room_member_file(
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -78,18 +79,23 @@ def rename(cid: str, name: str) -> dict:
     return save(conv)
 
 
-def room_member_file(conv: dict, home: str) -> Path:
-    """Write the room tool's background-member file for this conversation (its internal format)."""
-    if conv["vendor"] == "claude":
-        path = ROOM_STATE / "claude-members" / f"{conv['session']}.json"
-        body = {"account": conv["backend"], "home": home, "cwd": conv["cwd"], "model": conv.get("model") or None,
-                "effort": None, "mode": "auto", "started": True}
-    else:
-        path = ROOM_STATE / "codex-members" / f"{conv['session']}.json"
-        body = {"account": conv["backend"], "home": home, "model": conv.get("model") or None, "effort": None}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
-    return path
+def room_account(vendor: str, home: str) -> str:
+    """The room tool's name for this account folder (its ROOMS_CLAUDE_HOMES / ROOMS_CODEX_HOMES)."""
+    key = "ROOMS_CLAUDE_HOMES" if vendor == "claude" else "ROOMS_CODEX_HOMES"
+    listed = os.environ.get(key, "")
+    env_file = ROOM_BIN.parent.parent / "local.env"
+    if not listed and env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            if line.startswith(key + "="):
+                listed = line.split("=", 1)[1].strip().strip('"')
+    default = "~/.claude" if vendor == "claude" else "~/.codex"
+    want = os.path.realpath(os.path.expanduser(home or default))
+    for entry in (listed or default).split(":"):
+        name, _, path = entry.strip().rpartition("=")
+        path = os.path.expanduser(path)
+        if path and os.path.realpath(path) == want:
+            return name or os.path.basename(path)
+    raise RuntimeError(f"房間工具沒有設定這個帳號資料夾（{want}），叫不進房間")
 
 
 def saved_on_disk(conv: dict, home: str) -> bool:
@@ -120,17 +126,17 @@ def call_into_room(cid: str, room_id: str, taken: set, home: str) -> dict:
         return conv
     if not saved_on_disk(conv, home):
         raise RuntimeError("這個對話的紀錄沒有存到帳號資料夾裡，房間接不回來，所以沒有叫進房間（對話還在，可以繼續聊）")
-    room_member_file(conv, home)
     name = member_name(conv, taken)
-    out = subprocess.run([str(ROOM_BIN), "join", room_id, "--kind", conv["vendor"], "--name", name,
-                          "--session", conv["session"]], capture_output=True, text=True, timeout=30)
+    # the room tool's own command: writes its settings, joins as that conversation, marks it online
+    cmd = [str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", room_id,
+           "--account", room_account(conv["vendor"], home), "--name", name]
+    if conv.get("model"):
+        cmd += ["--model", conv["model"]]
+    if conv["vendor"] == "claude" and conv.get("cwd"):
+        cmd += ["--cwd", conv["cwd"]]
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if out.returncode:
         raise RuntimeError((out.stderr or out.stdout or "進不了房間").strip()[-300:])
-    # marked online by someone else (here: the writer): a Codex member with no window is woken only then,
-    # and a conversation that was in a room before and went offline comes back online
-    on = subprocess.run([str(ROOM_BIN), "on", name, "--user", "--room", room_id], capture_output=True, text=True, timeout=30)
-    if on.returncode:
-        raise RuntimeError((on.stderr or on.stdout or "標不了線上").strip()[-300:])
     conv["room"] = {"id": room_id, "member": name}
     return save(conv)
 

@@ -106,13 +106,14 @@ def test_conversation_moved_out_elsewhere_is_out_of_the_room(tmp_path, monkeypat
     assert convs.get(b["id"])["room"] is None
 
 
-def test_calling_into_room_marks_every_vendor_online(tmp_path, monkeypatch):
+def test_calling_into_room_uses_the_room_tools_adopt(tmp_path, monkeypatch):
     monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
-    monkeypatch.setattr(convs, "ROOM_STATE", tmp_path / "state")
     home = tmp_path / "home"
     (home / "projects" / "-x").mkdir(parents=True)
-    c = convs.create("claude1", "claude", "haiku", "再進房")
+    monkeypatch.setenv("ROOMS_CLAUDE_HOMES", f"claude=/nowhere:claude2={home}")
+    c = convs.create("acct2", "claude", "haiku", "再進房")
     c["session"] = "sid-9"
+    c["cwd"] = "/w"
     convs.save(c)
     (home / "projects" / "-x" / "sid-9.jsonl").write_text("{}")
     calls = []
@@ -121,6 +122,19 @@ def test_calling_into_room_marks_every_vendor_online(tmp_path, monkeypatch):
         returncode = 0
         stdout = stderr = ""
 
-    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1]) or Done())
+    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1:]) or Done())
     convs.call_into_room(c["id"], "R1", set(), str(home))
-    assert calls == ["join", "on"]           # a Claude member that was offline before comes back online too
+    # one command does it all, as the writer, with the room's own name for this account folder
+    assert calls == [["adopt", "sid-9", "--user", "--room", "R1", "--account", "claude2", "--name", "再進房",
+                      "--model", "haiku", "--cwd", "/w"]]
+    assert convs.get(c["id"])["room"] == {"id": "R1", "member": "再進房"}
+
+
+def test_account_folder_the_room_does_not_know_is_refused(monkeypatch):
+    monkeypatch.setenv("ROOMS_CODEX_HOMES", "codex=/a")
+    try:
+        convs.room_account("codex", "/b")
+    except RuntimeError as err:
+        assert "沒有設定" in str(err)
+    else:
+        raise AssertionError("should refuse")
