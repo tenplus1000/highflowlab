@@ -341,6 +341,8 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
     Returns {"ok": True, "result": {...}, "conv": {...}?} or {"ok": False, "error": "..."}."""
     conf = settings()
     started = time.time()
+    if backend in same_names():
+        return {"ok": False, "error": problems()[0] if len(problems()) == 1 else "；".join(problems())}
     rows = {b["key"]: b for b in backends()}
     current = None
     if conv:
