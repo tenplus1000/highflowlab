@@ -2169,6 +2169,7 @@ async function sendAgent() {
 }
 
 // A room member answers in the room, maybe minutes later: watch for its posts after ours.
+const roomShown = new Set();   // room posts already shown in the window (by seq)
 async function sendToRoom(choice, text, selection) {
   const name = choice.label;
   await files.flush();   // it reads the file: let it see what is on screen
@@ -2192,10 +2193,12 @@ async function sendToRoom(choice, text, selection) {
   const poll = async () => {
     try {
       const d = await (await fetch(`/api/agent/room?name=${encodeURIComponent(name)}&since=${seq}`)).json();
-      if (d.replies?.length) {
+      // two messages to the same member wait side by side and both see its answers: show each answer once
+      const fresh = (d.replies || []).filter((r) => !roomShown.has(r.seq));
+      if (fresh.length || d.replies?.some((r) => roomShown.has(r.seq))) {
         wait.remove();
         agentDot.classList.remove('busy');
-        for (const r of d.replies) say('it', `${name}：${r.text.replace(/^@\S+\s*/, '')}`);
+        for (const r of fresh) { roomShown.add(r.seq); say('it', `${name}：${r.text.replace(/^@\S+\s*/, '')}`); }
         if (agentWin.hidden) agentDot.classList.add('unread');
         return;
       }
