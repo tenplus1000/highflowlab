@@ -80,8 +80,8 @@ whether to save or drop it. A saved conversation can be called into the room (**
 becomes a member, woken there with the same account.
 
 Accounts and the rest, all optional, in a `local.env` in the repo root (not committed). Accounts
-are `name=folder` separated by `:` (an empty folder is the program's default, `~/.claude` or
-`~/.codex`); the names are yours:
+are `name=folder` separated by `:` (`;` on Windows, like PATH; an empty folder is the program's
+default, `~/.claude` or `~/.codex`); the names are yours:
 
 ```
 HFL_CLAUDE_HOMES=main=:work=/path/to/another/claude/config
@@ -100,18 +100,21 @@ install places (`~/.local/bin`, Homebrew, npm and bun global folders).
 
 - **Logins**: a Claude account counts as signed in when its folder has `.credentials.json`, or on
   macOS when the Keychain has its "Claude Code-credentials" item (Claude Code keeps it there).
-  A Codex account counts with `auth.json`, or when its `config.toml` keeps the login in the
-  system keyring.
+  A Codex account counts with `auth.json`. A Codex login kept in the system keyring
+  (`cli_auth_credentials_store`) is not offered: the page runs Codex in a private home, where only
+  a login file can follow; switch that account to file storage to use it here.
 - **Codex is kept away from your own setup** (your AGENTS.md, hooks, rules, MCP servers, history,
   memories, skills) and given no tools. On Linux and WSL with bubblewrap installed
   (`apt install bubblewrap`) it runs in a namespace holding only the system, codex itself and the
   login files. Elsewhere (macOS, Windows, or no bubblewrap) it runs with a private Codex home in a
   temporary folder holding only the login files, an empty working folder, your config and rules
   ignored, every tool off, and Codex's own read-only sandbox; a login it refreshes and a
-  conversation's thread are written back to your account. Tested on Linux/WSL; the macOS and
-  Windows branches are covered by tests that pretend to be those systems.
-- **Python virtual env** (YouTube import, rhyme baseline): `.venv/bin/python` on Linux/macOS,
-  `.venv\Scripts\python.exe` on Windows.
+  conversation's thread are written back to your account (never over a newer login another turn
+  wrote meanwhile). Run for real on Linux/WSL, both with and without bubblewrap; macOS and Windows
+  have not been run on a real machine: their branches (Keychain logins, `;` account lists,
+  `.venv\Scripts`, copying where links are not allowed) are covered by tests that pretend.
+- **Python virtual env** (YouTube import, tempo detection, rhyme baseline): `.venv/bin/...` on
+  Linux/macOS, `.venv\Scripts\...exe` on Windows; the server and the import look in the right one.
 
 ## Import a song from YouTube
 

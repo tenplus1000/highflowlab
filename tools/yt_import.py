@@ -51,7 +51,7 @@ class Stop(Exception):
 # ---------- yt-dlp ----------
 
 def ytdlp() -> str:
-    for path in (ROOT / ".venv" / "bin" / "yt-dlp", Path.home() / ".local" / "bin" / "yt-dlp"):
+    for path in (accounts.venv_program(ROOT, "yt-dlp"), Path.home() / ".local" / "bin" / "yt-dlp"):
         if path.is_file():
             return str(path)
     raise Stop("找不到 yt-dlp")
@@ -435,7 +435,7 @@ def main(argv=None):
     ap.add_argument("--folder")
     ap.add_argument("--title")
     args = ap.parse_args(argv)
-    venv = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    venv = accounts.venv_program(ROOT, "python")
     try:
         import numpy  # noqa: F401
     except ImportError:

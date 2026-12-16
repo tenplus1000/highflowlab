@@ -104,12 +104,7 @@ def load_env() -> dict:
 def _homes(value: str, default: dict) -> dict:
     if not value:
         return default
-    out = {}
-    for part in value.split(":"):
-        if "=" in part:
-            key, path = part.split("=", 1)
-            out[key.strip()] = path.strip()
-    return out
+    return accounts.parse_homes(value)
 
 
 def settings() -> dict:

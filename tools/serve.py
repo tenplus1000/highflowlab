@@ -34,6 +34,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import accounts  # noqa: E402
 import agent  # noqa: E402
 import convs  # noqa: E402
 import room_bridge  # noqa: E402
@@ -51,7 +52,7 @@ def find_bpm(song_id: str) -> dict:
         path = None
     if not path:
         return {"error": "這首還沒有 beat"}
-    python = ROOT / ".venv" / "bin" / "python"
+    python = accounts.venv_program(ROOT, "python")
     if not python.exists():
         return {"error": "沒有裝偵測用的套件（.venv 裡的 librosa）"}
     try:

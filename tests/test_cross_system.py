@@ -22,11 +22,23 @@ def test_macos_claude_login_in_the_keychain(tmp_path, monkeypatch):
     assert not accounts.claude_signed_in(home)           # elsewhere only the file counts
 
 
-def test_codex_login_in_the_keyring(tmp_path):
+def test_codex_login_in_the_keyring_is_not_usable_by_a_page(tmp_path):
     (tmp_path / "config.toml").write_text('cli_auth_credentials_store = "keyring"\n')
+    assert accounts.codex_keyring(tmp_path)
+    assert not accounts.codex_signed_in(tmp_path)        # the private home could not follow it there
+    (tmp_path / "auth.json").write_text("{}")
     assert accounts.codex_signed_in(tmp_path)
-    (tmp_path / "config.toml").write_text('model = "x"\n')
-    assert not accounts.codex_signed_in(tmp_path)
+
+
+def test_account_lists_on_windows_keep_drive_letters():
+    assert accounts.parse_homes(r"main=C:\Users\a\.claude;side=D:\b", sep=";") == {
+        "main": r"C:\Users\a\.claude", "side": r"D:\b"}
+    assert accounts.parse_homes("main=:work=/x/y", sep=":") == {"main": "", "work": "/x/y"}
+
+
+def test_venv_programs_on_each_system(tmp_path):
+    assert accounts.venv_program(tmp_path, "python", windows=True) == tmp_path / ".venv" / "Scripts" / "python.exe"
+    assert accounts.venv_program(tmp_path, "yt-dlp", windows=False) == tmp_path / ".venv" / "bin" / "yt-dlp"
 
 
 def test_program_found_outside_path(tmp_path, monkeypatch):
@@ -82,3 +94,33 @@ def test_bwrap_line_keeps_only_the_login_files(tmp_path):
     cmd = codex_run.bwrap_command("/usr/bin/true", tmp_path, codex_run.exec_args(), False, "")
     binds = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--bind"]
     assert binds == [str(tmp_path / "auth.json")]
+
+
+def test_home_given_with_tilde_or_relative(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_run, "use_bwrap", lambda: False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    account = tmp_path / "acc"
+    account.mkdir()
+    (account / "auth.json").write_text("old")
+    prog = _fake_codex(tmp_path)
+    codex_run.run(str(prog), "~/acc", "hi", 30)
+    assert "auth.json" in json.loads((tmp_path / "seen.json").read_text())["files"]
+    monkeypatch.chdir(tmp_path)
+    (account / "auth.json").write_text("old")
+    codex_run.run(str(prog), "acc", "hi", 30)
+    assert "auth.json" in json.loads((tmp_path / "seen.json").read_text())["files"]
+
+
+def test_copied_login_never_rolls_back_another_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_run, "use_bwrap", lambda: False)
+    monkeypatch.setattr(codex_run.os, "symlink", lambda *a, **k: (_ for _ in ()).throw(OSError("no links")))
+    account = tmp_path / "acc"
+    account.mkdir()
+    (account / "auth.json").write_text("v1")
+    quiet = tmp_path / "quiet"                     # a codex that does not touch the login
+    quiet.write_text(f"#!{sys.executable}\nimport pathlib\npathlib.Path({str(account / 'auth.json')!r}).write_text('v2')\n")
+    quiet.chmod(quiet.stat().st_mode | stat.S_IEXEC)
+    codex_run.run(str(quiet), account, "hi", 30)   # meanwhile another turn wrote v2
+    assert (account / "auth.json").read_text() == "v2"
+    codex_run.run(str(_fake_codex(tmp_path)), account, "hi", 30)
+    assert (account / "auth.json").read_text() == "refreshed"   # this turn's own refresh does go back
