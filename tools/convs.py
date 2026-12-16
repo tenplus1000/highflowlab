@@ -126,10 +126,18 @@ def call_into_room(cid: str, room_id: str, taken: set, home: str) -> dict:
                           "--session", conv["session"]], capture_output=True, text=True, timeout=30)
     if out.returncode:
         raise RuntimeError((out.stderr or out.stdout or "進不了房間").strip()[-300:])
-    if conv["vendor"] == "codex":
-        # a Codex member with no window is woken only if someone else (here: the writer) marks it online once
-        on = subprocess.run([str(ROOM_BIN), "on", name, "--user", "--room", room_id], capture_output=True, text=True, timeout=30)
-        if on.returncode:
-            raise RuntimeError((on.stderr or on.stdout or "標不了線上").strip()[-300:])
+    # marked online by someone else (here: the writer): a Codex member with no window is woken only then,
+    # and a conversation that was in a room before and went offline comes back online
+    on = subprocess.run([str(ROOM_BIN), "on", name, "--user", "--room", room_id], capture_output=True, text=True, timeout=30)
+    if on.returncode:
+        raise RuntimeError((on.stderr or on.stdout or "標不了線上").strip()[-300:])
     conv["room"] = {"id": room_id, "member": name}
     return save(conv)
+
+
+def forget_rooms_left(members: set) -> None:
+    """A conversation whose member is no longer in the room (moved out elsewhere) is out of the room again."""
+    for conv in listing():
+        if conv.get("room") and conv["room"].get("member") not in members:
+            conv["room"] = None
+            save(conv)

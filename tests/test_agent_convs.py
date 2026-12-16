@@ -91,3 +91,36 @@ def test_not_called_into_room_when_the_conversation_is_not_on_disk(tmp_path, mon
     assert convs.saved_on_disk(k, str(claude_home)) is False
     (claude_home / "projects" / "-tmp-x" / "sid-1.jsonl").write_text("{}")
     assert convs.saved_on_disk(k, str(claude_home)) is True
+
+
+def test_conversation_moved_out_elsewhere_is_out_of_the_room(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    a = convs.create("claude1", "claude", "", "a")
+    b = convs.create("claude1", "claude", "", "b")
+    a["room"] = {"id": "R1", "member": "甲"}
+    b["room"] = {"id": "R1", "member": "乙"}
+    convs.save(a)
+    convs.save(b)
+    convs.forget_rooms_left({"甲", "別人"})
+    assert convs.get(a["id"])["room"] == {"id": "R1", "member": "甲"}
+    assert convs.get(b["id"])["room"] is None
+
+
+def test_calling_into_room_marks_every_vendor_online(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    monkeypatch.setattr(convs, "ROOM_STATE", tmp_path / "state")
+    home = tmp_path / "home"
+    (home / "projects" / "-x").mkdir(parents=True)
+    c = convs.create("claude1", "claude", "haiku", "再進房")
+    c["session"] = "sid-9"
+    convs.save(c)
+    (home / "projects" / "-x" / "sid-9.jsonl").write_text("{}")
+    calls = []
+
+    class Done:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1]) or Done())
+    convs.call_into_room(c["id"], "R1", set(), str(home))
+    assert calls == ["join", "on"]           # a Claude member that was offline before comes back online too
