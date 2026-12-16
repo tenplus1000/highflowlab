@@ -1898,10 +1898,11 @@ const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null
 
 function pickMenu() {
   const items = [];
-  for (const c of agentChoices.filter((x) => !x.room)) {
-    items.push({ head: `${c.label}${c.ok ? '' : '（沒有設定好）'}` });
+  // accounts this computer is not signed in to are not shown at all
+  for (const c of agentChoices.filter((x) => !x.room && x.ok)) {
+    items.push({ head: c.label });
     for (const m of c.models || []) {
-      items.push({ text: m.label, indent: true, disabled: !c.ok, on: c.key === agentWho && modelOf(c) === m.id,
+      items.push({ text: m.label, indent: true, on: c.key === agentWho && modelOf(c) === m.id,
         click: () => pickAccount(c, m.id) });
     }
   }
@@ -1961,6 +1962,9 @@ function useConv(v) {
 }
 
 async function loadAgents() {
+  // until the list is here there is nothing to pick: an early click would open an empty menu
+  $('#aw-pick-main').disabled = true;
+  $('#aw-pick-arrow').disabled = true;
   try {
     const d = await (await fetch('/api/agent')).json();
     agentChoices = (d.backends || []).map((b) => ({ ...b }));
@@ -1974,6 +1978,8 @@ async function loadAgents() {
     $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
   }
   if (!agentChoices.some((c) => c.key === agentWho && c.ok)) agentWho = agentChoices.find((c) => c.ok)?.key || agentWho;
+  $('#aw-pick-main').disabled = !agentChoices.some((c) => c.ok);
+  $('#aw-pick-arrow').disabled = !agentChoices.some((c) => c.ok);
   syncWho();
 }
 
