@@ -76,6 +76,18 @@ def create(backend: str, vendor: str, model: str, name: str, kept: bool = True) 
                  "kept": kept})
 
 
+def after_turn(cid: str, session: str, model: str) -> dict | None:
+    """Record a finished turn on the conversation as it is now: saving or dropping it while the
+    model was answering stands (a dropped one stays dropped: None)."""
+    try:
+        conv = get(cid)
+    except (OSError, ValueError):
+        return None
+    conv["session"] = session
+    conv["model"] = model
+    return save(conv)
+
+
 def keep(cid: str) -> dict:
     conv = get(cid)
     conv["kept"] = True

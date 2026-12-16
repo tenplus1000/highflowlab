@@ -392,8 +392,7 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
         return {"ok": False, "error": f"{name} 超過 {int(conf['timeout'])} 秒沒有回應"}
     row.update(seconds=round(time.time() - started, 1), usage=usage)
     if current:
-        current["model"] = model
-        convs.save(current)
+        current = convs.after_turn(current["id"], current["session"], model)
     if error:
         row.update(ok=False, error=error)
         log(row)

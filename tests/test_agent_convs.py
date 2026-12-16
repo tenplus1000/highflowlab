@@ -164,3 +164,14 @@ def test_a_conversation_not_saved_can_be_kept_or_dropped(tmp_path, monkeypatch):
     assert [c["id"] for c in convs.listing()] == [saved["id"]]
     again = convs.create("acct1", "claude", "", "後來決定留", kept=False)
     assert convs.keep(again["id"])["kept"] is True
+
+
+def test_a_turn_ending_late_keeps_what_was_done_meanwhile(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    c = convs.create("acct1", "claude", "haiku", "聊著", kept=False)
+    convs.keep(c["id"])                                  # saved while the model was answering
+    assert convs.after_turn(c["id"], "sid-1", "haiku")["kept"] is True
+    d = convs.create("acct1", "claude", "haiku", "丟掉的", kept=False)
+    convs.drop(d["id"])                                  # dropped while the model was answering
+    assert convs.after_turn(d["id"], "sid-2", "haiku") is None
+    assert [v["id"] for v in convs.listing()] == [c["id"]]

@@ -1931,7 +1931,8 @@ function pickMenu() {
 
 // Leaving a conversation that was not saved: save it, drop it, or stay. false = stay.
 async function leaveUnsaved() {
-  if (!unsaved()) return true;
+  if (agentBusy) { say('err', '它還在回，等回完再換'); return false; }
+  if (!unsaved()) return 'none';
   const pick = await choiceBox(`「${agentConv.name}」還沒存成對話。離開的話：`, [
     { key: 'save', text: '存成對話', primary: true }, { key: 'drop', text: '捨棄' }, { key: null, text: '取消' }]);
   if (pick === null) return false;
@@ -1941,15 +1942,19 @@ async function leaveUnsaved() {
       if (!res.ok) throw new Error((await res.json()).error);
       say('it', `存成對話「${agentConv.name}」，從「之前的對話」可以接回`);
     } else {
-      await fetch(`/api/agent/convs/${agentConv.id}/drop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const res = await fetch(`/api/agent/convs/${agentConv.id}/drop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!res.ok) throw new Error((await res.json()).error);
       agentConvs = agentConvs.filter((v) => v.id !== agentConv.id);
+      say('it', `捨棄了「${agentConv.name}」`);
     }
   } catch (err) {
-    say('err', `沒有存到：${err.message || err}`);
+    say('err', `${pick === 'save' ? '沒有存到' : '沒有捨棄'}：${err.message || err}`);
     return false;
   }
+  delete agentPrefs.unsaved;
+  saveAgentPrefs();
   await loadAgents();
-  return true;
+  return pick === 'save' ? 'saved' : 'dropped';
 }
 
 async function pickAccount(c, model) {
@@ -2053,12 +2058,14 @@ $('#aw-conv').addEventListener('click', convMenu);
 $('#aw-single').addEventListener('change', async (e) => {
   const on = e.target.checked;
   // turning "single" back on leaves the conversation: one that was not saved asks first
-  if (on && unsaved()) {
+  if (on && agentConv && !agentConv.room) {
     e.target.checked = false;
-    if (!(await leaveUnsaved())) return;
+    const left = await leaveUnsaved();
+    if (!left) return;
     e.target.checked = true;
+    if (left === 'none') say('it', `離開對話「${agentConv.name}」（已存，從對話選單可以接回）`);
+    leaveConv();
   }
-  if (on && agentConv && !agentConv.room) { say('it', `離開對話「${agentConv.name}」（已存，從對話選單可以接回）`); leaveConv(); }
   agentSingle = on;
   agentPrefs.single = on;
   saveAgentPrefs();
@@ -2071,6 +2078,7 @@ $('#aw-save-arrow').addEventListener('click', () => popMenu($('#aw-save-arrow'),
 ]));
 
 async function startSaving(intoRoom) {
+  if (agentBusy) { say('err', '它還在回，等回完再存'); return; }
   if (unsaved()) {   // a conversation going on: save it now
     const res = await fetch(`/api/agent/convs/${agentConv.id}/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const out = await res.json();
@@ -2201,6 +2209,7 @@ async function sendAgent() {
   agentDot.classList.add('busy');
   $('#agent-send').disabled = true;
   const wait = say('wait', `${choice.label} 在看格子`);
+  const sentConv = agentConv?.id || '';
   // a pasted draft (several lines, or section headers) goes as lyrics; a short line is an instruction
   const looksLikeDraft = text.split('\n').length >= 4 || /^(hook|verse|v\d|pre-?hook)/im.test(text);
   const started = performance.now();
@@ -2214,6 +2223,8 @@ async function sendAgent() {
     });
     const out = await res.json();
     wait.remove();
+    if (sentConv && agentConv?.id !== sentConv) return;   // the page moved on while it answered
+    if (!out.conv && sentConv) { leaveConv(); syncWho(); }  // dropped meanwhile
     if (out.conv && !agentSingle) {
       const fresh = !agentConv;
       agentConv = out.conv;
