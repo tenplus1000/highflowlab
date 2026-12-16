@@ -4,10 +4,9 @@ A conversation is data/agent-convs/<id>.json:
     {id, name, backend, vendor, model, session, cwd, created, updated, room: null | {id, member}}
 `session` is the Claude session id or the Codex thread id once the first turn has run.
 
-Handing a conversation to the room (call_into_room) follows the room tool's own way of waking a
-background member (asked of its maintainer, 2026-12-17): a member file saying which account,
-folder and model to resume it with, then `room join` as that session. Those member files are the
-room tool's internal format, so everything about them lives in room_member_file() and nowhere else.
+Handing a conversation to the room (call_into_room) is one `room adopt` as the writer: the room
+tool writes its own settings for waking it (account, folder, model), joins it as that session and
+marks it online. The account is named the way the room tool names that folder (room_account()).
 """
 from __future__ import annotations
 
