@@ -1,7 +1,7 @@
 // The grid: rows of bars, bars of beats, beats of slots. Plus the beat editor.
 
 import {
-  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars, spanOf, headOf,
+  BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars, spanOf, headOf, slotsInBeats,
 } from './model.js';
 
 const DOUBLE_MS = 625;
@@ -340,6 +340,7 @@ export class Grid {
   render(song) {
     this.song = song;
     this.cells = [];
+    this.parts = [];                                      // merged cells over bar lines: one piece per bar
     this.restEls = [];
     const barsPerRow = this.beatsPerRow() / BEATS_PER_BAR;
     const frag = document.createDocumentFragment();
@@ -362,18 +363,14 @@ export class Grid {
           barEl.className = `bar ${bar % 2 ? 'bar-b' : 'bar-a'}`;
           for (let k = 0; k < BEATS_PER_BAR; k++) {
             const i = bar * BEATS_PER_BAR + k;
-            if (headOf(song, i) !== i) continue;          // inside a merged cell
-            const cell = this.cell(i);
-            const span = spanOf(song, i);
-            if (span > 1) {
-              cell.style.gridColumn = `span ${span}`;
-              cell.classList.add('merged');
-              cell.dataset.span = span;
-              cell.style.setProperty('--span', span);
-              // letters sized by syllables per beat, so a merged cell reads like its neighbours
-              cell.querySelector('.surface').dataset.n = Math.min(6, Math.ceil(song.beats[i].slots.length / span));
-            }
-            this.cells[i] = cell;
+            const h = headOf(song, i);
+            // inside a merged cell: only where it comes over a bar line does it get another piece
+            if (h !== i && k !== 0) continue;
+            const span = spanOf(song, h);
+            const from = i - h, to = Math.min(span, from + BEATS_PER_BAR - k);
+            const cell = h === i && span === 1 ? this.cell(i) : this.piece(h, from, to);
+            if (h === i) this.cells[i] = cell;
+            (this.parts[h] ||= []).push(cell);
             barEl.append(cell);
           }
           bars.append(barEl);
@@ -385,7 +382,7 @@ export class Grid {
     const lead = (song.startBar || 0) * BEATS_PER_BAR;
     for (const m of song.markers || []) this.cells[Math.floor(m.beat - lead)]?.classList.add('section-start');
     this.root.replaceChildren(frag);
-    if (this.selected !== null) this.cells[this.selected]?.classList.add('sel');
+    if (this.selected !== null) for (const el of this.els(this.selected)) el.classList.add('sel');
     this.setCue(this.cue);
   }
 
@@ -476,9 +473,39 @@ export class Grid {
 
   // Mark the beat playback will start from (grid beat index, or null when outside the grid).
   setCue(i) {
-    this.root.querySelector('.cell.cue')?.classList.remove('cue');
+    for (const el of this.root.querySelectorAll('.cell.cue')) el.classList.remove('cue');
     this.cue = i;
     if (i !== null && i >= 0) this.cells?.[i]?.classList.add('cue');
+  }
+
+  // The part of merged cell h that covers its beats from..to-1 (counted from h), in one bar.
+  piece(h, from, to) {
+    const cell = this.cell(h);
+    const width = to - from, span = spanOf(this.song, h);
+    if (span > 1) this.fill(cell, this.song.beats[h], from, to);
+    cell.style.gridColumn = `span ${width}`;
+    cell.classList.add('merged');
+    cell.classList.toggle('cont', from > 0);              // goes on from the bar before
+    cell.classList.toggle('more', to < span);             // goes on into the next bar
+    cell.classList.remove('downbeat');
+    if ((h + from) % BEATS_PER_BAR === 0) cell.classList.add('downbeat');
+    cell.dataset.span = width;
+    cell.style.setProperty('--span', width);
+    return cell;
+  }
+
+  // Every element showing beat i: one, or one per bar for a merged cell over bar lines.
+  els(i) {
+    return this.parts?.[i] || (this.cells?.[i] ? [this.cells[i]] : []);
+  }
+
+  // The element of slot k of beat i, in whichever piece it sits.
+  slotEl(i, k) {
+    for (const el of this.els(i)) {
+      const s = el.querySelector(`.slot[data-k="${k}"]`);
+      if (s) return s;
+    }
+    return null;
   }
 
   cell(i) {
@@ -492,13 +519,21 @@ export class Grid {
     return el;
   }
 
-  fill(el, beat) {
+  // from/to: for a merged cell, only its slots in those beats (counted from its head)
+  fill(el, beat, from = null, to = null) {
     const n = beat.slots.length;
+    const i = Number(el.dataset.beat);
+    const span = spanOf(this.song, i);
+    if (from === null && span > 1) { from = Number(el.dataset.from) || 0; to = Number(el.dataset.to) || span; }
+    const keep = from === null ? null : new Set(slotsInBeats(this.song, i, from, to));
+    if (from !== null) { el.dataset.from = from; el.dataset.to = to; }
     el.style.setProperty('--fill', filledCount(beat));
     const surface = document.createElement('span');
     surface.className = 'surface';
-    surface.dataset.n = Math.min(n, 6);
+    // letters sized by syllables per beat, so a merged cell reads like its neighbours
+    surface.dataset.n = Math.min(6, span > 1 ? Math.ceil(n / span) : n);
     beat.slots.forEach((tok, k) => {
+      if (keep && !keep.has(k)) return;
       const s = document.createElement('span');
       s.className = 'slot';
       s.dataset.k = k;
@@ -526,8 +561,9 @@ export class Grid {
       el.classList.toggle('hot-who', beat.by === this.sing);
     }
     // other voices in the same beat, one line each under the main one
-    el.classList.toggle('layered', !!beat.over?.length);
-    if (beat.over?.length) {
+    const first = !from;
+    el.classList.toggle('layered', first && !!beat.over?.length);
+    if (first && beat.over?.length) {
       const voices = document.createElement('span');
       voices.className = 'voices';
       for (const v of beat.over) {
@@ -551,20 +587,20 @@ export class Grid {
   // Cells picked for deleting or moving together.
   setPicked(set) {
     for (const el of this.root.querySelectorAll('.cell.picked')) el.classList.remove('picked');
-    for (const i of set) this.cells[i]?.classList.add('picked');
+    for (const i of set) for (const el of this.els(i)) el.classList.add('picked');
   }
 
   update(i) {
-    const el = this.cells[i];
-    if (!el) return;
-    if (el) this.fill(el, this.song.beats[i]);
+    const list = this.els(i);
+    if (!list.length) return;
+    for (const el of list) this.fill(el, this.song.beats[i]);
     if (this.now && this.now.beat === i) this.setNow(this.now, true);
   }
 
   select(i) {
-    if (this.selected !== null) this.cells[this.selected]?.classList.remove('sel');
+    if (this.selected !== null) for (const el of this.els(this.selected)) el.classList.remove('sel');
     this.selected = i;
-    if (i !== null) this.cells[i]?.classList.add('sel');
+    if (i !== null) for (const el of this.els(i)) el.classList.add('sel');
   }
 
   // Light up the beat and slot being heard. Returns the slot element when it changed.
@@ -572,9 +608,10 @@ export class Grid {
     const same = loc && this.now && loc.beat === this.now.beat && loc.slot === this.now.slot;
     if (same && !force) return null;
     if (this.now) {
-      const old = this.cells[this.now.beat];
-      old?.classList.remove('now');
-      old?.querySelector('.slot.on')?.classList.remove('on');
+      for (const old of this.els(this.now.beat)) {
+        old.classList.remove('now');
+        old.querySelector('.slot.on')?.classList.remove('on');
+      }
     }
     this.now = loc;
     const rest = loc ? this.restFor(loc.beat) : null;
@@ -587,10 +624,10 @@ export class Grid {
       rest.style.setProperty('--progress', ((loc.beat - from + 1) / total).toFixed(4));
       return null;
     }
-    const el = this.cells[loc.beat];
-    if (!el) return null;
-    el.classList.add('now');
-    const slot = el.querySelectorAll('.slot')[loc.slot];
+    const list = this.els(loc.beat);
+    if (!list.length) return null;
+    for (const el of list) el.classList.add('now');
+    const slot = this.slotEl(loc.beat, loc.slot);
     slot?.classList.add('on');
     return slot || null;
   }

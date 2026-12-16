@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf, slotsInBeats,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -431,10 +431,44 @@ test('merged beats: slots one after another spread over the beats, timing and sp
   const back = splitBeat(m, 0);
   assert.equal(back.even, false);
   assert.deepEqual(back.song.beats.slice(0, 2).map((b) => b.slots.map((t) => t.t).join('')), ['我們看', '見的']);
-  assert.match(mergeBeats(s, [3, 4]).error, /同一小節/);
   assert.match(mergeBeats(s, [0, 2]).error, /連在一起/);
   // something put into a covered beat cuts the cell short
   const cut = { ...m, beats: m.beats.slice() };
   cut.beats[1] = beatFromText('啊');
   assert.equal(spanOf(cut, 0), 1);
+});
+
+test('merged beats run over bar lines, stop at a bar without vocals, and split back', () => {
+  const s = { ...newSong({ bpm: 60, bars: 3 }), offset: 0 };
+  s.beats[3] = beatFromText('跨小', 2);
+  s.beats[4] = beatFromText('節的', 2);
+  const m = mergeBeats(s, [3, 4]).song;
+  assert.equal(spanOf(m, 3), 2);
+  assert.equal(headOf(m, 4), 3);
+  assert.equal(headOf(m, 5), 5);
+  // two slots in each beat: the piece in bar 1 has slots 0-1, the piece in bar 2 slots 2-3
+  assert.deepEqual(slotsInBeats(m, 3, 0, 1), [0, 1]);
+  assert.deepEqual(slotsInBeats(m, 3, 1, 2), [2, 3]);
+  assert.deepEqual(locate(m, 4.6), { beat: 3, slot: 3 });
+  assert.equal(normalizeSong(JSON.parse(JSON.stringify(m))).beats[3].span, 2);
+  assert.deepEqual(splitBeat(m, 3).song.beats.slice(3, 5).map(beatToText), ['跨小', '節的']);
+  // a long cell over a whole bar into the next
+  const long = mergeBeats(s, [2, 3, 4, 5, 6, 7, 8, 9]).song;
+  assert.equal(spanOf(long, 2), 8);
+  assert.equal(headOf(long, 9), 2);
+  // a bar without vocals cuts it, and cannot be merged into
+  const rested = { ...m, rests: [[1, 1]] };
+  assert.equal(spanOf(rested, 3), 1);
+  assert.match(mergeBeats(rested, [3, 4]).error, /無人聲/);
+});
+
+test('merging next to a merged cell takes all the beats it covers', () => {
+  const s = { ...newSong({ bpm: 60, bars: 3 }), offset: 0 };
+  s.beats[3] = beatFromText('說');
+  s.beats[4] = beatFromText('一起唱歌', 4);
+  const two = mergeBeats(s, [4, 5]).song;            // 4-5 is one cell
+  const m = mergeBeats(two, [3, 4]).song;            // picking its head brings beat 5 too
+  assert.equal(spanOf(m, 3), 3);
+  assert.equal(m.beats[3].slots.filter(Boolean).map((t) => t.t).join(''), '說一起唱歌');
+  assert.equal(headOf(m, 5), 3);
 });

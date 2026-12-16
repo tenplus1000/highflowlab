@@ -288,24 +288,12 @@ function pasteCells() {
   }
   remember('paste');
   for (const c of clip) song.beats[at + c.d] = JSON.parse(JSON.stringify(c.beat));
-  // a merged cell that now runs over a bar line goes back to its beats
-  let split = 0;
-  for (const c of clip) {
-    const i = at + c.d;
-    const want = c.beat.span || 1;
-    if (want > 1 && (i % BEATS_PER_BAR) + want > BEATS_PER_BAR) {
-      // split it as if it stood at the start of a bar, then lay its beats down here
-      const alone = splitBeat({ ...song, beats: [song.beats[i], ...Array.from({ length: BEATS_PER_BAR - 1 }, () => emptyBeat())] }, 0);
-      alone.song.beats.slice(0, want).forEach((b, n) => { if (i + n < song.beats.length) song.beats[i + n] = b; });
-      split++;
-    }
-  }
   picked = new Set(clip.filter((c) => headOf(song, at + c.d) === at + c.d).map((c) => at + c.d));
   anchor = at;
   closeEditor();
   changed();
   syncPicked();
-  toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）${split ? `；${split} 個合併格會跨小節，拆回各拍了` : ''}`);
+  toast(`貼上 ${clip.length} 格（${beatName(gridToTrack(at))}起）`);
 }
 
 function stepWord(i, dir) {
@@ -437,7 +425,7 @@ function toggleMerge() {
   closeEditor();
   changed();
   syncPicked();
-  toast(`合併 ${list.length} 拍成一格，${song.beats[list[0]].slots.length} 個字格平均分（再選這格按 J 可拆開）`);
+  toast(`合併 ${spanOf(song, list[0])} 拍成一格，${song.beats[list[0]].slots.length} 個字格平均分（再選這格按 J 可拆開）`);
 }
 $('#merge-beats').addEventListener('click', toggleMerge);
 
@@ -1148,7 +1136,7 @@ function setPaint(value) {
   for (const el of grid.root.querySelectorAll('.slot.rh')) el.classList.remove('hot');
   if (Number.isInteger(value)) {
     for (const [i, beat] of song.beats.entries()) {
-      beat.slots.forEach((tok, k) => { if (tok?.r?.includes(value)) grid.cells[i]?.querySelectorAll('.slot')[k]?.classList.add('hot'); });
+      beat.slots.forEach((tok, k) => { if (tok?.r?.includes(value)) grid.slotEl(i, k)?.classList.add('hot'); });
     }
   }
   syncRhymes();
