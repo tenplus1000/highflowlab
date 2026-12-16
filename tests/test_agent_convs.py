@@ -175,3 +175,23 @@ def test_a_turn_ending_late_keeps_what_was_done_meanwhile(tmp_path, monkeypatch)
     convs.drop(d["id"])                                  # dropped while the model was answering
     assert convs.after_turn(d["id"], "sid-2", "haiku") is None
     assert [v["id"] for v in convs.listing()] == [c["id"]]
+
+
+def test_answer_for_a_conversation_dropped_meanwhile_is_marked_dropped(tmp_path, monkeypatch):
+    import agent
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    c = convs.create("acct1", "claude", "haiku", "等著", kept=False)
+    c["session"] = "sid-1"
+    convs.save(c)
+    monkeypatch.setattr(agent, "settings", lambda: {"claude": {"acct1": str(tmp_path)}, "codex": {}, "timeout": 5,
+                                                   "codex_model": "", "claude_model": ""})
+    monkeypatch.setattr(agent, "backends", lambda: [{"key": "acct1", "vendor": "claude", "ok": True, "models": [], "default": ""}])
+    monkeypatch.setattr(agent, "log", lambda row: None)
+
+    def answer_after_drop(*a, **kw):
+        convs.drop(c["id"])                       # another tab drops it while the model answers
+        return '{"reply": "x", "bars": []}', {}, ""
+    monkeypatch.setattr(agent, "_claude", answer_after_drop)
+    out = agent.run("", "hi", "", "acct1", "", "haiku", c["id"], False)
+    assert out["ok"] is False and out["dropped"] is True
+    assert convs.listing() == []                  # not recreated

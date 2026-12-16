@@ -1930,8 +1930,14 @@ function pickMenu() {
 }
 
 // Leaving a conversation that was not saved: save it, drop it, or stay. false = stay.
+// Anything that changes who answers or which conversation goes on waits while it answers.
+function busyNow() {
+  if (agentBusy) say('err', '它還在回，等回完再換');
+  return agentBusy;
+}
+
 async function leaveUnsaved() {
-  if (agentBusy) { say('err', '它還在回，等回完再換'); return false; }
+  if (busyNow()) return false;
   if (!unsaved()) return 'none';
   const pick = await choiceBox(`「${agentConv.name}」還沒存成對話。離開的話：`, [
     { key: 'save', text: '存成對話', primary: true }, { key: 'drop', text: '捨棄' }, { key: null, text: '取消' }]);
@@ -1958,6 +1964,7 @@ async function leaveUnsaved() {
 }
 
 async function pickAccount(c, model) {
+  if (busyNow()) return;
   // a conversation stays with its account: another account starts a new conversation
   if (agentConv && agentConv.backend !== c.key) {
     if (!(await leaveUnsaved())) return;
@@ -1972,6 +1979,7 @@ async function pickAccount(c, model) {
 }
 
 async function pickRoom(c) {
+  if (busyNow()) return;
   if (agentConv) {
     if (!(await leaveUnsaved())) return;
     leaveConv();
@@ -1989,6 +1997,7 @@ function leaveConv() {
 }
 
 function convMenu() {
+  if (busyNow()) return;
   const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv, click: async () => {
     if (agentConv) {
       if (!(await leaveUnsaved())) return;
@@ -2057,6 +2066,7 @@ $('#aw-pick-arrow').addEventListener('click', pickMenu);
 $('#aw-conv').addEventListener('click', convMenu);
 $('#aw-single').addEventListener('change', async (e) => {
   const on = e.target.checked;
+  if (busyNow()) { e.target.checked = !on; return; }
   // turning "single" back on leaves the conversation: one that was not saved asks first
   if (on && agentConv && !agentConv.room) {
     e.target.checked = false;
@@ -2224,7 +2234,7 @@ async function sendAgent() {
     const out = await res.json();
     wait.remove();
     if (sentConv && agentConv?.id !== sentConv) return;   // the page moved on while it answered
-    if (!out.conv && sentConv) { leaveConv(); syncWho(); }  // dropped meanwhile
+    if (out.dropped) { say('err', out.error); leaveConv(); syncWho(); return; }   // dropped elsewhere meanwhile
     if (out.conv && !agentSingle) {
       const fresh = !agentConv;
       agentConv = out.conv;

@@ -393,6 +393,10 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
     row.update(seconds=round(time.time() - started, 1), usage=usage)
     if current:
         current = convs.after_turn(current["id"], current["session"], model)
+        if current is None:   # dropped while the model was answering: the answer belongs to nothing now
+            row.update(ok=False, error="dropped")
+            log(row)
+            return {"ok": False, "dropped": True, "error": "這段對話在回覆前被捨棄了，回覆不套用"}
     if error:
         row.update(ok=False, error=error)
         log(row)
