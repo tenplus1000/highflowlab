@@ -96,7 +96,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             here = room_bridge.room()
             if here.get("id"):   # only when the room answered: a room server that is down says nothing about members
                 convs.forget_rooms_left({m["name"] for m in here.get("members", [])})
-            self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "room": here,
+            self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "problems": agent.problems(), "room": here,
                                  "convs": convs.listing()})
             return
         if parts == ["api", "agent", "room"]:

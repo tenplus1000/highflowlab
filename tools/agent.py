@@ -141,7 +141,10 @@ def label(key: str) -> str:
 def backends() -> list:
     """[{key, label, vendor, ok, models, default}] in the order the page shows them (accounts.py)."""
     conf = settings()
-    rows = accounts.accounts(conf["claude"], conf["codex"],
+    # a name both vendors use cannot say which folder it means: neither is offered (see same_names())
+    both = same_names()
+    rows = accounts.accounts({k: v for k, v in conf["claude"].items() if k not in both},
+                             {k: v for k, v in conf["codex"].items() if k not in both},
                              claude_ok=lambda home: bool(claude_binary()),
                              codex_ok=lambda home: shutil.which("bwrap") is not None and bool(codex_binary()))
     for r in rows:   # a model set in local.env wins over the account's own default
@@ -152,6 +155,18 @@ def backends() -> list:
         if r["default"] and r["default"] not in {m["id"] for m in r["models"]}:
             r["models"] = [{"id": r["default"], "label": r["default"]}] + r["models"]
     return rows
+
+
+def same_names() -> set:
+    """Account names set for both Claude and Codex in local.env."""
+    conf = settings()
+    return set(conf["claude"]) & set(conf["codex"])
+
+
+def problems() -> list:
+    """What the page should tell about the account settings."""
+    return [f"Claude 和 Codex 都有叫「{n}」的帳號，分不出是哪一個，兩個都先不列：請在 local.env 把其中一個改名"
+            for n in sorted(same_names())]
 
 
 def available() -> bool:

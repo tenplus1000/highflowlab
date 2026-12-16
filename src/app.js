@@ -1773,6 +1773,7 @@ const AGENT_KEY = 'highflowlab:agent';
 const agentPrefs = (() => { try { return JSON.parse(localStorage.getItem(AGENT_KEY)) || {}; } catch { return {}; } })();
 const saveAgentPrefs = () => { try { localStorage.setItem(AGENT_KEY, JSON.stringify(agentPrefs)); } catch { /* no storage */ } };
 let agentWho = agentPrefs.who || 'claude';
+const agentProblemsShown = new Set();   // settings problems already told in the window
 let agentChoices = [];   // [{key, label, ok, vendor?, models?, default?, room?, online?}]
 let agentConvs = [];     // saved conversations, newest first
 let agentConv = null;    // the conversation being continued, or null
@@ -1968,6 +1969,7 @@ async function loadAgents() {
   try {
     const d = await (await fetch('/api/agent')).json();
     agentChoices = (d.backends || []).map((b) => ({ ...b }));
+    for (const msg of d.problems || []) if (!agentProblemsShown.has(msg)) { agentProblemsShown.add(msg); say('err', msg); }
     agentChoices.roomInfo = d.room || null;
     for (const m of d.room?.members || []) agentChoices.push({ key: `room:${m.name}`, label: m.name, ok: true, room: true, online: m.online });
     agentConvs = d.convs || [];

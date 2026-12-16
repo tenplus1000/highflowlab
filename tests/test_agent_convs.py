@@ -138,3 +138,12 @@ def test_account_folder_the_room_does_not_know_is_refused(monkeypatch):
         assert "沒有設定" in str(err)
     else:
         raise AssertionError("should refuse")
+
+
+def test_one_name_for_both_vendors_is_not_offered(monkeypatch):
+    import agent
+    monkeypatch.setattr(agent, "settings", lambda: {"claude": {"main": "/c", "solo": "/s"}, "codex": {"main": "/x"},
+                                                   "codex_model": "", "claude_model": ""})
+    keys = [b["key"] for b in agent.backends()]
+    assert "main" not in keys and "solo" in keys
+    assert len(agent.problems()) == 1 and "main" in agent.problems()[0]
