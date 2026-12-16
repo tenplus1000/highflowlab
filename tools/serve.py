@@ -13,6 +13,8 @@
                                      "single", "conv", "history"} → {"ok", "result" | "error", "conv"?}
     POST /api/agent/convs/<id>/room → the conversation, now a member of the room this page is linked to
     POST /api/agent/convs/<id>/rename {"name"} → the conversation
+    POST /api/agent/convs/<id>/keep   → the conversation, now saved
+    POST /api/agent/convs/<id>/drop   → {"ok"} (an unsaved one only)
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
@@ -259,13 +261,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")),
                             str(body.get("backend") or "codex"), str(body.get("selection", "")),
                             str(body.get("model") or ""), str(body.get("conv") or ""), body.get("single", True) is not False,
-                            str(body.get("history") or ""))
+                            str(body.get("history") or ""), body.get("keep") is True)
             self.send_json(200, out)
             return
-        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename"):
+        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop"):
             try:
                 if parts[4] == "rename":
                     self.send_json(200, convs.rename(parts[3], str(body.get("name") or "")))
+                    return
+                if parts[4] == "keep":
+                    self.send_json(200, convs.keep(parts[3]))
+                    return
+                if parts[4] == "drop":
+                    convs.drop(parts[3])
+                    self.send_json(200, {"ok": True})
                     return
                 conv = convs.get(parts[3])
                 here = room_bridge.room()

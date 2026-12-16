@@ -334,10 +334,11 @@ def _codex(text: str, home: str, model: str, timeout: float, thread: str = "", p
 
 
 def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", selection: str = "",
-        model: str = "", conv: str = "", single: bool = True, history: str = "") -> dict:
+        model: str = "", conv: str = "", single: bool = True, history: str = "", keep: bool = False) -> dict:
     """One agent turn. single: answer once and forget (the old way). Otherwise the turn belongs to a
-    conversation: `conv` continues one, no `conv` starts one (saved at once, named from the message).
+    conversation: `conv` continues one, no `conv` starts one (named from the message).
     history: earlier single-shot exchanges to carry into a conversation that starts now.
+    keep: a conversation that starts now is saved at once (the writer asked); otherwise it goes on unsaved.
     Returns {"ok": True, "result": {...}, "conv": {...}?} or {"ok": False, "error": "..."}."""
     conf = settings()
     started = time.time()
@@ -367,7 +368,7 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
     if history.strip() and not conv:
         text = "## 先前的對話（照這個脈絡接著聊）\n" + history.strip() + "\n\n" + text
     if not single and not current:
-        current = convs.create(backend, info["vendor"], model, convs.name_from(message or lyrics))
+        current = convs.create(backend, info["vendor"], model, convs.name_from(message or lyrics), kept=keep)
         row["conv"] = current["id"]
     name = "Claude" if is_claude else "Codex"
     home = conf["claude" if is_claude else "codex"][backend]

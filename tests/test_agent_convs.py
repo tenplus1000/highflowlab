@@ -147,3 +147,20 @@ def test_one_name_for_both_vendors_is_not_offered(monkeypatch):
     keys = [b["key"] for b in agent.backends()]
     assert "main" not in keys and "solo" in keys
     assert len(agent.problems()) == 1 and "main" in agent.problems()[0]
+
+
+def test_a_conversation_not_saved_can_be_kept_or_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    loose = convs.create("acct1", "claude", "", "隨口問", kept=False)
+    saved = convs.create("acct1", "claude", "", "要留的")
+    assert loose["kept"] is False and saved["kept"] is True
+    try:
+        convs.drop(saved["id"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a saved conversation is never dropped")
+    convs.drop(loose["id"])
+    assert [c["id"] for c in convs.listing()] == [saved["id"]]
+    again = convs.create("acct1", "claude", "", "後來決定留", kept=False)
+    assert convs.keep(again["id"])["kept"] is True

@@ -1779,6 +1779,7 @@ let agentConvs = [];     // saved conversations, newest first
 let agentConv = null;    // the conversation being continued, or null
 let agentSingle = agentPrefs.single !== false;   // answer once and forget (the old way)
 let agentRoomAfter = false;    // "save and put in the room": do the second half after the first reply
+let agentKeepNext = false;     // "save" pressed before the first sentence: the conversation it starts is saved
 let agentLoose = [];     // single-shot exchanges shown since the last conversation started: carried over when saving
 agentPrefs.models ||= {};      // the model picked for each account
 const modelOf = (c) => (c && !c.room ? agentPrefs.models[c.key] || c.default || '' : '');
@@ -1790,8 +1791,17 @@ function say(kind, text) {
   el.textContent = text;
   agentLog.append(el);
   agentLog.scrollTop = agentLog.scrollHeight;
+  keepAgentOnScreen();
   return el;
 }
+
+// The window grows as the log fills: move it up so its bottom (the send button) stays on screen.
+function keepAgentOnScreen() {
+  if (agentWin.hidden) return;
+  const r = agentWin.getBoundingClientRect();
+  if (r.bottom > window.innerHeight - 4) placeWin(r.left, r.top);
+}
+window.addEventListener('resize', keepAgentOnScreen);
 
 // A small menu under a button, in the page's own style (no browser dropdowns).
 function popMenu(anchor, items) {
@@ -1874,12 +1884,13 @@ function syncWho() {
   }
   main.title = c?.room
     ? `房間裡的 ${c.label}：有自己的上下文，直接改歌檔${c.online ? '' : '（現在下線，訊息會留著）'}`
-    : '看格子回答。勾「單次」＝每次只回一次；不勾＝記得前面聊過的，第一句回完自動存成對話';
+    : '看格子回答。勾「單次」＝每次只回一次；不勾＝記得前面聊過的（要留下來按「存成對話」）';
   // the conversation button
   const conv = $('#aw-conv');
   const name = agentConv ? agentConv.name : '新對話';
-  conv.textContent = `${name.length > 10 ? `${name.slice(0, 10)}…` : name} ▾`;
-  conv.title = agentConv ? `對話：${agentConv.name}（點開換別的對話）` : '之前的對話';
+  conv.textContent = `${name.length > 10 ? `${name.slice(0, 10)}…` : name}${unsaved() ? '（未存）' : ''} ▾`;
+  conv.title = unsaved() ? `還沒存的對話：${agentConv.name}（按「存成對話」留下來）`
+    : agentConv ? `對話：${agentConv.name}（點開換別的對話）` : '之前的對話';
   conv.disabled = !!c?.room && !agentConv;
   // single-shot toggle and the save button
   $('#aw-single').checked = agentSingle;
@@ -1887,14 +1898,17 @@ function syncWho() {
   const saveMain = $('#aw-save-main');
   const saveArrow = $('#aw-save-arrow');
   const forRoom = !!c?.room || !!agentConv?.room;
-  saveMain.disabled = forRoom || (!!agentConv && !roomHere());
-  saveArrow.hidden = !!agentConv;
+  const kept = !!agentConv && !unsaved();
+  saveMain.disabled = forRoom || (kept && !roomHere());
+  saveArrow.hidden = kept;
   saveArrow.disabled = forRoom || !roomHere();
-  saveMain.textContent = agentConv ? (agentConv.room ? '已在房間' : '叫進房間') : '存成對話';
+  saveMain.textContent = kept ? (agentConv.room ? '已在房間' : '叫進房間') : '存成對話';
   saveMain.title = forRoom ? '房間成員本來就有自己的對話'
-    : agentConv ? `把這個對話叫進 ${roomHere()?.name || '房間'}，之後在房間裡 @ 它`
-      : '從下一句開始記住前面聊過的，第一句回完存成對話（剛才單次的內容會帶過去）';
+    : kept ? `把這個對話叫進 ${roomHere()?.name || '房間'}，之後在房間裡 @ 它`
+      : unsaved() ? '把現在這段對話存起來，之後從「之前的對話」接回'
+        : '從下一句開始記住前面聊過的，並存成對話（剛才單次的內容會帶過去）';
 }
+const unsaved = () => !!agentConv && agentConv.kept === false;
 const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null);
 
 function pickMenu() {
@@ -1915,33 +1929,77 @@ function pickMenu() {
   popMenu($('#aw-pick-main'), items);
 }
 
-function pickAccount(c, model) {
+// Leaving a conversation that was not saved: save it, drop it, or stay. false = stay.
+async function leaveUnsaved() {
+  if (!unsaved()) return true;
+  const pick = await choiceBox(`「${agentConv.name}」還沒存成對話。離開的話：`, [
+    { key: 'save', text: '存成對話', primary: true }, { key: 'drop', text: '捨棄' }, { key: null, text: '取消' }]);
+  if (pick === null) return false;
+  try {
+    if (pick === 'save') {
+      const res = await fetch(`/api/agent/convs/${agentConv.id}/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!res.ok) throw new Error((await res.json()).error);
+      say('it', `存成對話「${agentConv.name}」，從「之前的對話」可以接回`);
+    } else {
+      await fetch(`/api/agent/convs/${agentConv.id}/drop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      agentConvs = agentConvs.filter((v) => v.id !== agentConv.id);
+    }
+  } catch (err) {
+    say('err', `沒有存到：${err.message || err}`);
+    return false;
+  }
+  await loadAgents();
+  return true;
+}
+
+async function pickAccount(c, model) {
+  // a conversation stays with its account: another account starts a new conversation
+  if (agentConv && agentConv.backend !== c.key) {
+    if (!(await leaveUnsaved())) return;
+    leaveConv();
+    say('it', `換成 ${c.label}，接下來是新的對話`);
+  }
   agentPrefs.models[c.key] = model;
-  // a saved conversation stays with its account: another account starts a new conversation
-  if (agentConv && agentConv.backend !== c.key) { leaveConv(); say('it', `換成 ${c.label}，接下來是新的對話`); }
   agentWho = c.key;
   agentPrefs.who = c.key;
   saveAgentPrefs();
   syncWho();
 }
 
-function pickRoom(c) {
-  if (agentConv) leaveConv();
+async function pickRoom(c) {
+  if (agentConv) {
+    if (!(await leaveUnsaved())) return;
+    leaveConv();
+  }
   agentWho = c.key;
   agentPrefs.who = c.key;
   saveAgentPrefs();
   syncWho();
 }
 
-function leaveConv() { agentConv = null; agentRoomAfter = false; agentLoose = []; }
+function leaveConv() {
+  agentConv = null; agentRoomAfter = false; agentKeepNext = false; agentLoose = [];
+  delete agentPrefs.unsaved;
+  saveAgentPrefs();
+}
 
 function convMenu() {
-  const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv, click: () => { if (agentConv) { leaveConv(); say('it', '開始新的對話'); } syncWho(); } }];
-  for (const v of agentConvs) {
+  const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv, click: async () => {
+    if (agentConv) {
+      if (!(await leaveUnsaved())) return;
+      leaveConv();
+      say('it', '開始新的對話');
+    }
+    syncWho();
+  } }];
+  for (const v of agentConvs.filter((x) => x.kept !== false)) {
     const who = agentChoices.find((c) => c.key === v.backend);
     items.push({ text: v.name, on: agentConv?.id === v.id,
       meta: v.room ? `在房間：${v.room.member}` : `${who?.label || v.backend} · ${modelLabel(who, v.model) || '預設'} · ${v.updated.slice(5, 16).replace('T', ' ')}`,
-      click: () => useConv(v) });
+      click: async () => {
+        if (agentConv?.id !== v.id && !(await leaveUnsaved())) return;
+        useConv(v);
+      } });
   }
   popMenu($('#aw-conv'), items);
 }
@@ -1958,7 +2016,8 @@ function useConv(v) {
     agentPrefs.single = false;
   }
   saveAgentPrefs();
-  say('it', v.room ? `「${v.name}」在房間裡叫 ${v.room.member}，接下來的話送到房間給它` : `接回對話「${v.name}」（前面聊過的它記得，這裡不重播）`);
+  say('it', v.room ? `「${v.name}」在房間裡叫 ${v.room.member}，接下來的話送到房間給它`
+    : `接回${v.kept === false ? '還沒存的' : ''}對話「${v.name}」（前面聊過的它記得，這裡不重播）`);
   syncWho();
 }
 
@@ -1974,6 +2033,9 @@ async function loadAgents() {
     for (const m of d.room?.members || []) agentChoices.push({ key: `room:${m.name}`, label: m.name, ok: true, room: true, online: m.online });
     agentConvs = d.convs || [];
     if (agentConv) agentConv = agentConvs.find((v) => v.id === agentConv.id) || agentConv;
+    // a conversation that was going on, not saved, when the page was reloaded: carry on with it
+    const left = !agentConv && agentPrefs.unsaved && agentConvs.find((v) => v.id === agentPrefs.unsaved && v.kept === false);
+    if (left) useConv(left);
     $('#agent-state').textContent = d.room?.id ? `在 ${d.room.name}（${d.room.id}）` : '';
   } catch {
     agentChoices = [];
@@ -1990,14 +2052,11 @@ $('#aw-pick-arrow').addEventListener('click', pickMenu);
 $('#aw-conv').addEventListener('click', convMenu);
 $('#aw-single').addEventListener('change', async (e) => {
   const on = e.target.checked;
-  // turning "single" back on while what was said is not saved anywhere: ask before losing it
-  if (on && !agentConv && agentLoose.length && !agentSingle) {
+  // turning "single" back on leaves the conversation: one that was not saved asks first
+  if (on && unsaved()) {
     e.target.checked = false;
-    const pick = await choiceBox('剛才聊的還沒存成對話。改成單次的話：', [
-      { key: 'save', text: '存成對話', primary: true }, { key: 'drop', text: '捨棄' }, { key: null, text: '取消' }]);
-    if (pick === null) return;
-    if (pick === 'save') { say('it', '下一句會把剛才聊的一起存成對話'); syncWho(); return; }
-    agentLoose = [];
+    if (!(await leaveUnsaved())) return;
+    e.target.checked = true;
   }
   if (on && agentConv && !agentConv.room) { say('it', `離開對話「${agentConv.name}」（已存，從對話選單可以接回）`); leaveConv(); }
   agentSingle = on;
@@ -2005,13 +2064,26 @@ $('#aw-single').addEventListener('change', async (e) => {
   saveAgentPrefs();
   syncWho();
 });
-$('#aw-save-main').addEventListener('click', () => (agentConv ? callIntoRoom() : startSaving(false)));
+$('#aw-save-main').addEventListener('click', () => (agentConv && !unsaved() ? callIntoRoom() : startSaving(false)));
 $('#aw-save-arrow').addEventListener('click', () => popMenu($('#aw-save-arrow'), [
   { text: '存成對話', meta: '只存，不進房間', click: () => startSaving(false) },
   { text: '存成對話並放進房間', meta: roomHere() ? `回完第一句就進 ${roomHere().name}` : '這個寫歌器沒有接著房間', disabled: !roomHere(), click: () => startSaving(true) },
 ]));
 
-function startSaving(intoRoom) {
+async function startSaving(intoRoom) {
+  if (unsaved()) {   // a conversation going on: save it now
+    const res = await fetch(`/api/agent/convs/${agentConv.id}/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const out = await res.json();
+    if (!res.ok) { say('err', `沒有存到：${out.error}`); return; }
+    agentConv = out;
+    delete agentPrefs.unsaved;
+    saveAgentPrefs();
+    say('it', `存成對話「${out.name}」`);
+    await loadAgents();
+    if (intoRoom) await callIntoRoom();
+    return;
+  }
+  agentKeepNext = true;
   agentSingle = false;
   agentPrefs.single = false;
   saveAgentPrefs();
@@ -2045,7 +2117,7 @@ function syncSelectionNote() {
 function openAgent() {
   agentWin.hidden = false;
   agentDot.classList.remove('unread');
-  placeWin(agentPrefs.x ?? 24, agentPrefs.y ?? Math.max(80, window.innerHeight - 460));
+  placeWin(agentPrefs.x ?? 24, agentPrefs.y ?? window.innerHeight - agentWin.offsetHeight - 16);
   syncSelectionNote();
   loadAgents();
   $('#agent-msg').focus({ preventScroll: true });
@@ -2055,7 +2127,8 @@ function placeWin(x, y) {
   const w = agentWin.offsetWidth || 420;
   const h = agentWin.offsetHeight || 300;
   const left = Math.min(Math.max(4, x), window.innerWidth - w - 4);
-  const top = Math.min(Math.max(4, y), window.innerHeight - Math.min(h, 120));
+  // all of it on screen (the send button is at the bottom), as far as the screen is tall enough
+  const top = Math.max(4, Math.min(y, window.innerHeight - h - 4));
   agentWin.style.left = `${left}px`;
   agentWin.style.top = `${top}px`;
   return [left, top];
@@ -2137,7 +2210,7 @@ async function sendAgent() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ backend: choice.key, model, grid: gridText(song), selection,
         message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '',
-        single: agentSingle, conv: agentConv?.id || '', history }),
+        single: agentSingle, conv: agentConv?.id || '', history, keep: agentKeepNext }),
     });
     const out = await res.json();
     wait.remove();
@@ -2146,7 +2219,11 @@ async function sendAgent() {
       agentConv = out.conv;
       agentConvs = [out.conv, ...agentConvs.filter((v) => v.id !== out.conv.id)];
       agentLoose = [];
-      if (fresh) say('it', `存成對話「${out.conv.name}」`);
+      agentKeepNext = false;
+      if (fresh && out.conv.kept !== false) say('it', `存成對話「${out.conv.name}」`);
+      if (out.conv.kept === false) agentPrefs.unsaved = out.conv.id;
+      else delete agentPrefs.unsaved;
+      saveAgentPrefs();
       syncWho();
     }
     if (!out.ok) { say('err', `沒有改：${out.error}`); return; }

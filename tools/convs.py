@@ -1,7 +1,9 @@
 """Saved agent conversations: one turn after another with the same Claude session or Codex thread.
 
 A conversation is data/agent-convs/<id>.json:
-    {id, name, backend, vendor, model, session, cwd, created, updated, room: null | {id, member}}
+    {id, name, backend, vendor, model, session, cwd, created, updated, room: null | {id, member}, kept}
+`kept` false: a conversation going on that was not saved by the writer (not listed; dropped or saved
+when the writer leaves it). Files without `kept` were saved.
 `session` is the Claude session id or the Codex thread id once the first turn has run.
 
 Handing a conversation to the room (call_into_room) is one `room adopt` as the writer: the room
@@ -14,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -63,13 +66,29 @@ def name_from(text: str) -> str:
     return line[:16] + ("…" if len(line) > 16 else "")
 
 
-def create(backend: str, vendor: str, model: str, name: str) -> dict:
+def create(backend: str, vendor: str, model: str, name: str, kept: bool = True) -> dict:
     cid = secrets.token_hex(6)
     cwd = DIR / cid
     cwd.mkdir(parents=True, exist_ok=True)
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     return save({"id": cid, "name": name, "backend": backend, "vendor": vendor, "model": model or "",
-                 "session": "", "cwd": str(cwd), "created": now, "updated": now, "room": None})
+                 "session": "", "cwd": str(cwd), "created": now, "updated": now, "room": None,
+                 "kept": kept})
+
+
+def keep(cid: str) -> dict:
+    conv = get(cid)
+    conv["kept"] = True
+    return save(conv)
+
+
+def drop(cid: str) -> None:
+    """Forget a conversation the writer did not save (a saved one is never dropped this way)."""
+    conv = get(cid)
+    if conv.get("kept", True):
+        raise ValueError("這個對話已經存了")
+    _path(cid).unlink(missing_ok=True)
+    shutil.rmtree(DIR / cid, ignore_errors=True)
 
 
 def rename(cid: str, name: str) -> dict:
@@ -137,6 +156,7 @@ def call_into_room(cid: str, room_id: str, taken: set, home: str) -> dict:
     if out.returncode:
         raise RuntimeError((out.stderr or out.stdout or "進不了房間").strip()[-300:])
     conv["room"] = {"id": room_id, "member": name}
+    conv["kept"] = True
     return save(conv)
 
 
