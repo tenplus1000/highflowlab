@@ -8,8 +8,8 @@ switched off. Claude runs with no tools, no MCP servers and no settings (so no h
 empty folder, answering once into a JSON schema.
 
 Configuration lives in `local.env` next to the repo root (not committed), all optional:
-    HFL_CODEX_HOMES=codex1=/home/me/.codex:codex9=/path/to/another/codex/home
-    HFL_CLAUDE_HOMES=claude1=:claude9=/path/to/another/claude/config    (empty = the default ~/.claude)
+    HFL_CODEX_HOMES=mycodex=/home/me/.codex:other=/path/to/another/codex/home
+    HFL_CLAUDE_HOMES=main=:work=/path/to/another/claude/config    (empty = the default ~/.claude)
     HFL_CODEX_MODEL=gpt-5.6-sol    HFL_CLAUDE_MODEL=sonnet    HFL_AGENT_TIMEOUT=300
 Every call is appended to data/agent-log.jsonl.
 """
@@ -25,21 +25,12 @@ import uuid
 from pathlib import Path
 
 import accounts
+import codex_run
 import convs
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "data" / "agent-log.jsonl"
 
-HOME_KEEP = ("auth.json", "version.json", "installation_id", "models_cache.json")
-DISABLED = (
-    "code_mode_host", "goals", "multi_agent", "in_app_local_automation",
-    "realtime_conversation", "worktrees", "workspace_dependencies",
-    "tool_call_mcp_elicitation", "mentions_v2", "shell_tool", "unified_exec", "apps",
-    "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use",
-    "in_app_browser", "plugins", "remote_plugin", "hooks", "image_generation",
-    "view_image", "skill_search", "tool_suggest", "sleep_tool",
-    "skill_mcp_dependency_install", "shell_snapshot",
-)
 
 SCHEMA = {
     "type": "object",
@@ -146,7 +137,7 @@ def backends() -> list:
     rows = accounts.accounts({k: v for k, v in conf["claude"].items() if k not in both},
                              {k: v for k, v in conf["codex"].items() if k not in both},
                              claude_ok=lambda home: bool(claude_binary()),
-                             codex_ok=lambda home: shutil.which("bwrap") is not None and bool(codex_binary()))
+                             codex_ok=lambda home: bool(codex_binary()))
     for r in rows:   # a model set in local.env wins over the account's own default
         if r["vendor"] == "claude" and conf.get("claude_model_set"):
             r["default"] = conf["claude_model"]
@@ -175,15 +166,11 @@ def available() -> bool:
 
 def claude_binary() -> str:
     """The claude program; a launcher that starts this without a login shell has no ~/.local/bin on PATH."""
-    found = shutil.which("claude")
-    if found:
-        return found
-    local = Path.home() / ".local" / "bin" / "claude"
-    return str(local) if local.is_file() else ""
+    return accounts.find_program("claude")
 
 
 def codex_binary() -> str:
-    found = shutil.which("codex")
+    found = accounts.find_program("codex")
     if found:
         return found
     candidates = list(Path.home().glob(".nvm/versions/node/*/bin/codex"))
@@ -197,64 +184,6 @@ def _version(codex: Path) -> tuple:
         return tuple(int(x) for x in text.split("-")[0].split("."))
     except (OSError, ValueError, AttributeError):
         return ()
-
-
-def _node_root(codex: str) -> Path:
-    real = Path(os.path.realpath(codex))
-    if real.name == "codex" and real.parent.name == "bin":
-        with real.open("rb") as handle:
-            if handle.read(4) == b"\x7fELF":
-                return real.parent.parent
-    for parent in real.parents:
-        if (parent / "bin" / "node").exists():
-            return parent
-    raise RuntimeError("找不到 codex 用的 node")
-
-
-def command(codex: str, home: str, model: str, schema_file: str, thread: str = "", persist: bool = False) -> list:
-    """The sandboxed `codex exec` line. persist: keep the thread in the account's own sessions folder
-    (so it can be resumed, here or by the room); thread: resume that thread instead of starting one."""
-    node = _node_root(codex)
-    inner = node / "bin" / "codex"
-    program = str(inner) if inner.exists() else "codex"
-    sessions = []
-    if persist:
-        (Path(home) / "sessions").mkdir(parents=True, exist_ok=True)
-        sessions = ["--bind", str(Path(home) / "sessions"), "/cx/sessions"]
-    keep = []
-    for name in HOME_KEEP:
-        path = Path(home) / name
-        if path.is_file():
-            keep += ["--bind", str(path), f"/cx/{name}"]
-    cmd = [
-        "bwrap", "--unshare-all", "--share-net", "--die-with-parent", "--clearenv",
-        "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-        "--symlink", "usr/bin", "/bin",
-        "--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf",
-        "--ro-bind", "/etc/ssl", "/etc/ssl",
-        "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates",
-        "--ro-bind", "/etc/hosts", "/etc/hosts",
-        "--ro-bind", "/etc/nsswitch.conf", "/etc/nsswitch.conf",
-        "--ro-bind", str(node), str(node),
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-        "--tmpfs", "/cx", *keep, *sessions,
-        "--ro-bind", schema_file, "/schema.json",
-        "--setenv", "PATH", f"{node}/bin:/usr/bin",
-        "--setenv", "HOME", "/tmp",
-        "--setenv", "CODEX_HOME", "/cx",
-        "--chdir", "/tmp",
-        program, "exec", *(["resume", thread] if thread else []), "--json", *([] if persist else ["--ephemeral"]),
-        "--skip-git-repo-check", *([] if thread else ["--sandbox", "read-only"]), "-c", 'sandbox_mode="read-only"',
-        "--ignore-user-config", "--ignore-rules",
-        "-c", 'web_search="disabled"', "-c", "tools.web_search=false",
-        "--output-schema", "/schema.json",
-    ]
-    for feature in DISABLED:
-        cmd += ["--disable", feature]
-    if model:
-        cmd += ["--model", model]
-    return cmd
 
 
 def prompt(grid_text: str, message: str, lyrics: str, selection: str = "") -> str:
@@ -303,13 +232,8 @@ def _claude(text: str, home: str, model: str, timeout: float, session: str = "",
 
 def _codex(text: str, home: str, model: str, timeout: float, thread: str = "", persist: bool = False):
     """(answer JSON text, usage, error, thread id)."""
-    schema_path = Path("/dev/shm") / f"hfl-schema-{os.getpid()}-{time.time_ns()}.json"
-    schema_path.write_text(json.dumps(SCHEMA), encoding="utf-8")
-    try:
-        result = subprocess.run(command(codex_binary(), home, model, str(schema_path), thread, persist),
-                                input=text, text=True, capture_output=True, timeout=timeout)
-    finally:
-        schema_path.unlink(missing_ok=True)
+    result = codex_run.run(codex_binary(), home or str(Path.home() / ".codex"), text, timeout, model=model,
+                           thread=thread, persist=persist, schema=SCHEMA)
     events = []
     for line in (result.stdout or "").splitlines():
         try:

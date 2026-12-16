@@ -435,7 +435,7 @@ def main(argv=None):
     ap.add_argument("--folder")
     ap.add_argument("--title")
     args = ap.parse_args(argv)
-    venv = ROOT / ".venv" / "bin" / "python"
+    venv = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     try:
         import numpy  # noqa: F401
     except ImportError:

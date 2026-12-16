@@ -63,25 +63,55 @@ file. Page errors and interrupted drags are logged to `data/client-log.jsonl`.
 
 ## The writing agent (optional)
 
-The dot left of the rows (it walks down with playback) opens a window you can drag anywhere.
-Whatever beats are picked go along with the message. Choose who answers:
+The Agent button (or the dot left of the rows) opens a window you can drag anywhere. Whatever
+beats are picked go along with the message. The picker lists who can answer:
 
-- **claude 1 / claude 2 / codex 1 / codex 2** (the number is which login, as in the sample
-  picker): one turn that reads the grid and rewrites bars. Codex runs inside bubblewrap with
-  every tool off; Claude runs with no tools, no MCP servers and no settings.
-- **A member of the room** (agent-rooms on this machine): an agent with its own context gets the
+- **Your own accounts**, each with the models it can use (▾): Claude and Codex logins listed in
+  `local.env`; only the ones signed in on this computer show. One turn reads the grid and
+  rewrites bars. Codex gets no tools and none of your own Codex setup (see Systems below);
+  Claude runs with no tools, no MCP servers and no settings.
+- **Members of the room** (agent-rooms on this machine): an agent with its own context gets the
   message in the room, edits the song file itself, and its answer shows up in the window.
 
-All optional, in a `local.env` in the repo root (not committed):
+**單次** ticked: every message is answered once, with nothing remembered. Unticked: the agent
+remembers the conversation; it is not saved until you press **存成對話** (then it is listed
+under the conversation button and can be picked up later). Leaving one that is not saved asks
+whether to save or drop it. A saved conversation can be called into the room (**叫進房間**): it
+becomes a member, woken there with the same account.
+
+Accounts and the rest, all optional, in a `local.env` in the repo root (not committed). Accounts
+are `name=folder` separated by `:` (an empty folder is the program's default, `~/.claude` or
+`~/.codex`); the names are yours:
 
 ```
-HFL_CODEX_HOMES=codex1=/home/me/.codex:codex9=/path/to/another/codex/home
-HFL_CLAUDE_HOMES=claude1=:claude9=/path/to/another/claude/config
+HFL_CLAUDE_HOMES=main=:work=/path/to/another/claude/config
+HFL_CODEX_HOMES=mycodex=/path/to/.codex
 HFL_CODEX_MODEL=   HFL_CLAUDE_MODEL=sonnet   HFL_AGENT_TIMEOUT=300
 HFL_ROOMS_URL=http://127.0.0.1:8775   HFL_ROOM=R28   HFL_ROOMS_USER=alex
 ```
 
 Each call is logged to `data/agent-log.jsonl`.
+
+## Systems
+
+Linux, WSL, macOS and Windows. Needs Python 3.10+ (standard library only) and a browser; the
+agent needs the `claude` and/or `codex` command line programs, found on PATH or in the usual
+install places (`~/.local/bin`, Homebrew, npm and bun global folders).
+
+- **Logins**: a Claude account counts as signed in when its folder has `.credentials.json`, or on
+  macOS when the Keychain has its "Claude Code-credentials" item (Claude Code keeps it there).
+  A Codex account counts with `auth.json`, or when its `config.toml` keeps the login in the
+  system keyring.
+- **Codex is kept away from your own setup** (your AGENTS.md, hooks, rules, MCP servers, history,
+  memories, skills) and given no tools. On Linux and WSL with bubblewrap installed
+  (`apt install bubblewrap`) it runs in a namespace holding only the system, codex itself and the
+  login files. Elsewhere (macOS, Windows, or no bubblewrap) it runs with a private Codex home in a
+  temporary folder holding only the login files, an empty working folder, your config and rules
+  ignored, every tool off, and Codex's own read-only sandbox; a login it refreshes and a
+  conversation's thread are written back to your account. Tested on Linux/WSL; the macOS and
+  Windows branches are covered by tests that pretend to be those systems.
+- **Python virtual env** (YouTube import, rhyme baseline): `.venv/bin/python` on Linux/macOS,
+  `.venv\Scripts\python.exe` on Windows.
 
 ## Import a song from YouTube
 
