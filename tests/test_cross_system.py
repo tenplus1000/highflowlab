@@ -164,3 +164,17 @@ pathlib.Path({str(account / 'auth.json')!r}).unlink()
     prog.chmod(prog.stat().st_mode | stat.S_IEXEC)
     codex_run.run(str(prog), account, "hi", 30)
     assert not (account / "auth.json").exists()
+
+
+def test_link_or_copy_copies_where_links_are_not_allowed(tmp_path, monkeypatch):
+    # Windows without the right to make links: files and folders are copied instead
+    src_file = tmp_path / "auth.json"
+    src_file.write_text("x")
+    src_dir = tmp_path / "sessions"
+    (src_dir / "a").mkdir(parents=True)
+    (src_dir / "a" / "t.jsonl").write_text("{}")
+    monkeypatch.setattr(codex_run.os, "symlink", lambda *a, **k: (_ for _ in ()).throw(OSError("no links")))
+    codex_run._link_or_copy(src_file, tmp_path / "copy.json")
+    codex_run._link_or_copy(src_dir, tmp_path / "copied")
+    assert (tmp_path / "copy.json").read_text() == "x" and not (tmp_path / "copy.json").is_symlink()
+    assert (tmp_path / "copied" / "a" / "t.jsonl").exists()

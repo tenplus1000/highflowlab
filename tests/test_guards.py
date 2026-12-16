@@ -1,0 +1,105 @@
+"""Guards over the whole repo, one per kind of mistake that was fixed in one place and left in another.
+
+A fix for a bug of one of these kinds is not done until the rule here covers it; a new kind of bug
+gets a new rule here, written so it fails anywhere in the code, not only where it was first found.
+"""
+import ast
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = sorted((ROOT / "tools").glob("*.py"))
+APP = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
+CROSS = (ROOT / "tests" / "test_cross_system.py").read_text(encoding="utf-8")
+
+
+def source(path):
+    return path.read_text(encoding="utf-8")
+
+
+def functions_with(pattern):
+    """(file, function) for every Python function in tools/ whose body matches pattern; code outside
+    any function that matches is reported with function None."""
+    hits = []
+    for path in TOOLS:
+        text = source(path)
+        tree = ast.parse(text)
+        covered = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = ast.get_source_segment(text, node) or ""
+                if re.search(pattern, body):
+                    hits.append((path.name, node.name))
+                covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+        for n, line in enumerate(text.splitlines(), 1):
+            if n not in covered and re.search(pattern, line) and not line.lstrip().startswith("#"):
+                hits.append((path.name, None))
+    return hits
+
+
+# What depends on the system it runs on.
+SYSTEM = r'sys\.platform|os\.name\b|/proc/|"bwrap"|/usr/bin/security|os\.symlink|os\.pathsep|\.exe"'
+
+
+def test_system_specific_code_lives_in_functions_each_tested_for_other_systems():
+    hits = functions_with(SYSTEM)
+    assert all(fn for _, fn in hits), f"system-specific code outside a function: {hits}"
+    untested = sorted({f"{f}:{fn}" for f, fn in hits if fn and not re.search(rf"\b{fn}\b", CROSS)})
+    assert not untested, ("these depend on the system but tests/test_cross_system.py never exercises "
+                          f"them (pretend to be the other systems there): {untested}")
+
+
+def test_lists_of_folders_are_not_split_on_a_colon():
+    # "name=C:\\x" on Windows: lists of folders are split like PATH (os.pathsep / accounts.parse_homes)
+    bad = [p.name for p in TOOLS if re.search(r"""\.split\(\s*["']:["']\s*\)""", source(p))]
+    assert not bad, f'split(":") on a list (use os.pathsep / accounts.parse_homes): {bad}'
+
+
+def test_virtual_env_programs_come_from_one_place():
+    bad = [f"{f}:{fn}" for f, fn in functions_with(r'"\.venv"') if fn != "venv_program"]
+    assert not bad, f'.venv paths built by hand (bin/ vs Scripts\\ on Windows; use accounts.venv_program): {bad}'
+
+
+def test_no_built_in_account_names():
+    # accounts are whatever the user names in their own settings
+    pattern = re.compile(r"\b(claude|codex)[-_ ]?([0-9]+|alt|b)\b", re.I)
+    files = TOOLS + [ROOT / "src" / "app.js", ROOT / "index.html", ROOT / "README.md"]
+    bad = [f"{p.name}:{m.group(0)}" for p in files for m in pattern.finditer(source(p))]
+    assert not bad, f"account names written into the code (they come from settings): {bad}"
+
+
+def test_shared_files_match_the_sample_picker_copy():
+    other = ROOT.parent / "samplepick"
+    for name in ("accounts.py", "codex_run.py"):
+        theirs = other / name
+        if theirs.exists():
+            assert theirs.read_bytes() == (ROOT / "tools" / name).read_bytes(), \
+                f"{name} differs from {theirs}: the two copies are one file, change both"
+
+
+def js_blocks():
+    """name -> body for each top-level function in app.js, plus each event handler."""
+    blocks = {}
+    starts = [(m.start(), m.group(2)) for m in re.finditer(r"^(async )?function (\w+)", APP, re.M)]
+    starts += [(m.start(), f"handler:{m.group(1)}:{m.group(2)}")
+               for m in re.finditer(r"^\$\('([^']+)'\)\.addEventListener\('(\w+)'", APP, re.M)]
+    starts.sort()
+    for (pos, name), nxt in zip(starts, starts[1:] + [(len(APP), "")]):
+        body = APP[pos:nxt[0]]
+        end = re.search(r"\n\}\)?;?\n", body)          # the block closes at a top-level } or });
+        blocks[name] = body[:end.end()] if end else body
+    return blocks
+
+
+# Helpers only ever called from guarded entries, and the reply handler itself.
+NOT_AN_ENTRY = {"leaveConv", "useConv", "loadAgents", "sendAgent", "leaveUnsaved", "busyNow", "callIntoRoom"}
+
+
+def test_every_switch_waits_while_the_agent_answers():
+    # changing who answers or which conversation goes on while a reply is coming undid saves and
+    # mixed conversations; every entry that does it must ask busyNow (or leaveUnsaved, which does)
+    unguarded = [name for name, body in js_blocks().items()
+                 if name not in NOT_AN_ENTRY
+                 and re.search(r"\bleaveConv\(|\bagentWho = |\buseConv\(|\bagentSingle = ", body)
+                 and not re.search(r"\bbusyNow\(|\bleaveUnsaved\(", body)]
+    assert not unguarded, f"switches the agent or conversation without waiting for a reply: {unguarded}"

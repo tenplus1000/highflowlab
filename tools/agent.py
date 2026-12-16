@@ -1,10 +1,9 @@
 """The writing agent: one turn of Codex or Claude that reads the grid (any pasted lyrics, the
 beats the writer picked) and answers with the bars it wants to rewrite.
 
-Backends, as in the sample picker: one per login, e.g. "claude 1", "claude 2", "codex 1", named
-in local.env (a trailing number becomes "… 2" on the page). Codex runs locked in bubblewrap: it sees the system, its own Node install and the login
-files of one Codex home, nothing else; environment cleared; network kept; every Codex tool
-switched off. Claude runs with no tools, no MCP servers and no settings (so no hooks), in an
+Backends: one per login the user names in local.env (accounts.py; a trailing number shows as
+"… 2" on the page). Codex runs through codex_run.py: none of the user's own Codex setup, no tools,
+the login files of one Codex home (bubblewrap where it exists, a private home elsewhere). Claude runs with no tools, no MCP servers and no settings (so no hooks), in an
 empty folder, answering once into a JSON schema.
 
 Configuration lives in `local.env` next to the repo root (not committed), all optional:

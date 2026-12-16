@@ -1763,7 +1763,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- the agent: a dot that walks down the rows, a window to talk in ----------
-// One-turn helpers (claude 1/2, codex 1/2) read the grid and answer with bars; a room member is
+// One-turn helpers (the accounts in local.env) read the grid and answer with bars; a room member is
 // an agent with its own context, reached through the room, that edits the song file itself.
 
 const agentLog = $('#agent-log');
@@ -2088,7 +2088,7 @@ $('#aw-save-arrow').addEventListener('click', () => popMenu($('#aw-save-arrow'),
 ]));
 
 async function startSaving(intoRoom) {
-  if (agentBusy) { say('err', '它還在回，等回完再存'); return; }
+  if (busyNow()) return;
   if (unsaved()) {   // a conversation going on: save it now
     const res = await fetch(`/api/agent/convs/${agentConv.id}/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const out = await res.json();
