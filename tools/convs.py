@@ -92,6 +92,16 @@ def room_member_file(conv: dict, home: str) -> Path:
     return path
 
 
+def saved_on_disk(conv: dict, home: str) -> bool:
+    """Whether the conversation the room would resume is really on disk under that account."""
+    sid = conv.get("session") or ""
+    if not sid:
+        return False
+    if conv["vendor"] == "claude":
+        return any((Path(home) / "projects").glob(f"*/{sid}.jsonl"))
+    return any((Path(home) / "sessions").glob(f"*/*/*/*{sid}.jsonl"))
+
+
 def member_name(conv: dict, taken: set) -> str:
     """A room name for it: the conversation's name, letters and digits only, made unique in the room."""
     base = re.sub(r"[^\w]+", "", conv["name"])[:10] or "hfl對話"   # letters and digits only: easy to @
@@ -108,6 +118,8 @@ def call_into_room(cid: str, room_id: str, taken: set, home: str) -> dict:
         raise ValueError("這個對話還沒聊過，先送一句再叫進房間")
     if conv.get("room"):
         return conv
+    if not saved_on_disk(conv, home):
+        raise RuntimeError("這個對話的紀錄沒有存到帳號資料夾裡，房間接不回來，所以沒有叫進房間（對話還在，可以繼續聊）")
     room_member_file(conv, home)
     name = member_name(conv, taken)
     out = subprocess.run([str(ROOM_BIN), "join", room_id, "--kind", conv["vendor"], "--name", name,

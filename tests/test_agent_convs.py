@@ -66,3 +66,28 @@ def test_cannot_call_into_room_before_first_turn(tmp_path, monkeypatch):
         assert "還沒聊過" in str(err)
     else:
         raise AssertionError("should refuse")
+
+
+def test_not_called_into_room_when_the_conversation_is_not_on_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    home = tmp_path / "codexhome"
+    (home / "sessions" / "2026" / "12" / "17").mkdir(parents=True)
+    c = convs.create("codex1", "codex", "", "x")
+    c["session"] = "thread-abc"
+    convs.save(c)
+    assert convs.saved_on_disk(c, str(home)) is False
+    try:
+        convs.call_into_room(c["id"], "R1", set(), str(home))
+    except RuntimeError as err:
+        assert "沒有存到" in str(err)
+    else:
+        raise AssertionError("should refuse")
+    assert convs.get(c["id"])["room"] is None          # the conversation stays, not registered
+    (home / "sessions" / "2026" / "12" / "17" / "rollout-x-thread-abc.jsonl").write_text("{}")
+    assert convs.saved_on_disk(c, str(home)) is True
+    claude_home = tmp_path / "claudehome"
+    (claude_home / "projects" / "-tmp-x").mkdir(parents=True)
+    k = {"vendor": "claude", "session": "sid-1"}
+    assert convs.saved_on_disk(k, str(claude_home)) is False
+    (claude_home / "projects" / "-tmp-x" / "sid-1.jsonl").write_text("{}")
+    assert convs.saved_on_disk(k, str(claude_home)) is True
