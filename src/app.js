@@ -1997,13 +1997,24 @@ async function setMemberModel(member, model) {
       body: JSON.stringify({ model, name: member.label }) });
     const out = await res.json();
     if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
-    if (member.conv) { agentConv = out; if (out.warning) say('err', out.warning); }
+    if (member.conv) await takeConv(out);
     else memberModelSet.set(member.label, { model, at: Date.now() });
     say('it', `${member.label} 改用 ${model}，下一輪開始用`);
     await loadAgents();
   } catch (err) {
     say('err', `沒有換成：${err.message || err}`);
   }
+}
+
+// The one place a conversation the server sent back is taken in: the conversation going on, its line
+// in the list, a warning it carries, and (by default) the room's view of it (online or not).
+async function takeConv(conv, { refresh = true } = {}) {
+  const { warning, ...clean } = conv;
+  agentConv = clean;
+  agentConvs = [clean, ...agentConvs.filter((v) => v.id !== clean.id)];
+  if (warning) say('err', warning);
+  if (refresh) await loadAgents();
+  syncWho();
 }
 
 // Anything that changes who answers or which conversation goes on waits while it answers.
@@ -2050,9 +2061,7 @@ async function pickAccount(c, model) {
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) });
       const out = await res.json();
       if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
-      agentConv = out;
-      agentConvs = agentConvs.map((v) => (v.id === out.id ? out : v));
-      if (out.warning) say('err', out.warning);
+      await takeConv(out);
     } catch (err) {
       say('err', `沒有換成：${err.message || err}`);
       return;
@@ -2066,9 +2075,8 @@ async function pickAccount(c, model) {
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backend: c.key }) });
         const out = await res.json();
         if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
-        agentConv = out;
         say('it', `接下來用 ${c.label} 接著同一段對話`);
-        if (out.warning) say('err', out.warning);
+        await takeConv(out);
       } catch (err) {
         say('err', `沒有換成：${err.message || err}`);
         return;
@@ -2212,7 +2220,7 @@ async function startSaving(intoRoom) {
     const res = await fetch(`/api/agent/convs/${agentConv.id}/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const out = await res.json();
     if (!res.ok) { say('err', `沒有存到：${out.error}`); return; }
-    agentConv = out;
+    await takeConv(out);
     delete agentPrefs.unsaved;
     saveAgentPrefs();
     say('it', `存成對話「${out.name}」`);
@@ -2235,8 +2243,7 @@ async function callIntoRoom() {
     const res = await fetch(`/api/agent/convs/${agentConv.id}/room`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const out = await res.json();
     if (!res.ok) { say('err', `進不了房間：${out.error}`); return; }
-    agentConv = out;
-    agentConvs = [out, ...agentConvs.filter((v) => v.id !== out.id)];
+    await takeConv(out);
     say('it', `「${out.name}」進了 ${roomHere()?.name || '房間'}，叫 ${out.room.member}；接下來的話送到房間給它`);
     await loadAgents();
   } catch (err) {
@@ -2356,8 +2363,7 @@ async function sendAgent() {
     if (out.dropped) { say('err', out.error); leaveConv(); syncWho(); return; }   // dropped elsewhere meanwhile
     if (out.conv && !agentSingle) {
       const fresh = !agentConv;
-      agentConv = out.conv;
-      agentConvs = [out.conv, ...agentConvs.filter((v) => v.id !== out.conv.id)];
+      takeConv(out.conv, { refresh: false });
       agentLoose = [];
       agentKeepNext = false;
       if (fresh && out.conv.kept !== false) say('it', `存成對話「${out.conv.name}」`);

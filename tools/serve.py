@@ -300,6 +300,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                                                           online=member_online(conv)))
                     return
                 if parts[4] == "leave":
+                    # a page may be out of date: take it out only if the room says it is offline now
+                    if member_online(convs.get(parts[3])):
+                        raise RuntimeError("它在房間裡是上線的：先讓它下線才能換廠商")
                     self.send_json(200, convs.leave_room(parts[3]))
                     return
                 if parts[4] == "model":

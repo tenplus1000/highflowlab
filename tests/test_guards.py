@@ -141,3 +141,11 @@ def test_every_room_command_result_is_checked():
         assert re.search(rf"\b{m.group(1)}\.returncode", text[m.end():m.end() + 800]), \
             f"the result of a room command ({m.group(1)}) is not checked"
     assert not re.search(r"^\s+subprocess\.run\(\[str\(ROOM_BIN\)", text, re.M), "a room command whose result is dropped"
+
+
+def test_a_conversation_from_the_server_is_taken_in_one_place():
+    # updating only the conversation going on left the list and the room state behind
+    outside = [name for name, body in js_blocks().items()
+               if name not in ("takeConv", "useConv", "leaveConv", "loadAgents")
+               and re.search(r"\bagentConv = (?!null)|\bagentConvs = \[", body)]
+    assert not outside, f"conversations taken from the server outside takeConv: {outside}"
