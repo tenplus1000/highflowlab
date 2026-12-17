@@ -2080,14 +2080,21 @@ async function setMemberModel(member, model) {
 const drafts = new Map();   // conversation id, or 'new' / 'install' before one exists → what was typed
 const draftKey = () => agentConv?.id || (installNext ? 'install' : 'new');
 function setConv(v) {
+  moveDraft(() => {
+    agentConv = v;
+    if (v?.purpose !== 'install') installNext = false;
+  });
+  retireRuns();
+}
+// Every change of whom the box is for goes through here: the draft of the one left is kept, the
+// draft of the one taken up comes back.
+function moveDraft(change) {
   const box = $('#agent-msg');
   const before = draftKey();
   drafts.set(before, box.value);
-  agentConv = v;
-  if (v?.purpose !== 'install') installNext = false;
+  change();
   const after = draftKey();
   if (after !== before) box.value = drafts.get(after) || '';
-  retireRuns();
 }
 
 async function takeConv(conv, { refresh = true } = {}) {
@@ -2976,11 +2983,10 @@ $('#stems-install').addEventListener('click', async () => {
   const acct = accounts.find((x) => x.key === agentWho) || accounts.find((x) => x.key === agentPrefs.account) || accounts[0];
   if (!acct) { say('err', '安裝助手要用你自己的 Claude 或 Codex 帳號，這裡還沒有可用的帳號（見 README 的 agent 設定）'); return; }
   agentWho = acct.key;
-  installNext = true;                      // a conversation of its own: each step builds on the last one's result
-  drafts.set('new', $('#agent-msg').value);   // what was being typed for a new conversation stays with it
+  moveDraft(() => { installNext = true; });   // a conversation of its own: each step builds on the last one's result
   say('it', '新對話：安裝本機分軌模型（原本的對話留在「之前的對話」）');
   syncWho();
-  $('#agent-msg').value = drafts.get('install') || INSTALL_PROMPT;   // the helper's draft as it was left
+  if (!$('#agent-msg').value.trim()) $('#agent-msg').value = INSTALL_PROMPT;   // a draft left in the helper stays as it was
   $('#agent-msg').focus();
 });
 

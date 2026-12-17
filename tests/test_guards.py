@@ -183,7 +183,7 @@ def test_commands_belong_to_their_install_conversation():
     set_conv = app[app.index("function setConv(v) {"):]
     set_conv = set_conv[:set_conv.index("\n}\n")]
     assert "retireRuns()" in set_conv, "every change of conversation retires commands that are not its own"
-    assert "drafts.set(" in set_conv, "what was typed stays with the conversation it was typed for"
+    assert "moveDraft(" in set_conv, "what was typed stays with the conversation it was typed for"
     serve = source(ROOT / "tools" / "serve.py")
     assert '.get("purpose") == "install"' in serve, "the server runs commands only for an install conversation"
 
@@ -195,3 +195,11 @@ def test_the_conversation_changes_in_one_place():
     allowed = [app.index("let agentConv = null"), app.index("function setConv(v) {")]
     stray = [app.count("\n", 0, at) + 1 for at in sets if not any(0 <= at - a < 120 for a in allowed)]
     assert not stray, f"agentConv set outside setConv (lines {stray}): use setConv so the install helper ends"
+
+
+def test_whom_the_box_is_for_changes_only_through_move_draft():
+    # opening the helper changed it by hand and filed the helper's draft as another conversation's
+    app = source(ROOT / "src" / "app.js")
+    stray = [app.count("\n", 0, m.start()) + 1 for m in re.finditer(r"(?<!let )\b(agentConv|installNext) = ", app)
+             if "moveDraft(() => {" not in app[max(0, m.start() - 160):m.start()]]
+    assert not stray, f"agentConv / installNext changed outside moveDraft (lines {stray}): drafts would follow the wrong one"
