@@ -147,11 +147,14 @@ def copy_session(conv: dict, old_home: str, new_home: str) -> None:
             shutil.copytree(extra, dest.parent / sid, dirs_exist_ok=True)
 
 
-def set_account(cid: str, backend: str, old_home: str, new_home: str, online: bool = True) -> dict:
+def set_account(cid: str, backend: str, old_home: str, new_home: str, online: bool = True,
+                model: str | None = None) -> dict:
     """Go on with the same conversation under another login of the same vendor; one in the room is
     re-adopted with that account (the room refuses while it is answering)."""
     conv = get(cid)
     copy_session(conv, old_home, new_home)
+    if model is not None:   # the model the page showed beside that account
+        conv["model"] = model
     warning = _readopt(conv, room_account(conv["vendor"], new_home), conv.get("model") or "", online) \
         if conv.get("room") else ""
     conv["backend"] = backend

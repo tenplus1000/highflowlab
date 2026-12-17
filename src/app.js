@@ -2079,7 +2079,7 @@ async function pickAccount(c, model) {
       // same vendor: the same conversation goes on under the other login (in the room: re-adopted)
       try {
         const res = await fetch(`/api/agent/convs/${agentConv.id}/account`, { method: 'POST',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backend: c.key }) });
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backend: c.key, model }) });
         const out = await res.json();
         if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
         say('it', `接下來用 ${c.label} 接著同一段對話`);

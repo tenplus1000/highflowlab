@@ -306,3 +306,14 @@ def test_only_a_known_offline_member_may_leave_or_be_re_adopted_offline(monkeypa
             else:
                 raise AssertionError("an unknown state must not be acted on")
     assert serve.member_state({"room": None}) == "none"
+
+
+def test_switching_login_takes_the_model_shown_beside_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / "projects" / "-w").mkdir(parents=True)
+    (old / "projects" / "-w" / "sid-3.jsonl").write_text("{}")
+    c = convs.create("a1", "claude", "haiku", "換帳號帶模型")
+    c["session"] = "sid-3"
+    convs.save(c)
+    assert convs.set_account(c["id"], "a2", str(old), str(new), model="opus")["model"] == "opus"

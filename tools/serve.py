@@ -312,7 +312,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         folder = conf[conv["vendor"]].get(key, "")
                         return folder or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
                     self.send_json(200, convs.set_account(parts[3], backend, home_of(conv["backend"]), home_of(backend),
-                                                          online=known_online(conv)))
+                                                          online=known_online(conv),
+                                                          model=body.get("model") if "model" in body else None))
                     return
                 if parts[4] == "leave":
                     # a page may be out of date: take it out only if the room says it is offline now
