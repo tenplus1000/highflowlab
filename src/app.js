@@ -25,6 +25,7 @@ const files = new SongFiles({
     past.push(JSON.stringify(song));
     future.length = 0;
     song = normalizeSong(remote);
+    followTitle();
     if (transport.buffer) song = coverTrack(song, trackBars(song, transport.buffer.duration));
     editedBeat = null;
     closeEditor();
@@ -789,15 +790,22 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 $('#title').addEventListener('input', (e) => {
   song.title = e.target.value;
   persist();
-  clearTimeout(renameTimer);
-  renameTimer = setTimeout(renameToTitle, 1500);
 });
 $('#title').addEventListener('change', () => { clearTimeout(renameTimer); renameToTitle(); });
 
-// The song's file (and so the tab's address) follows its title, once you stop typing it.
+// The song's file (and so the tab's address) follows its title, wherever the title came from:
+// typing it, an agent or another program writing the file, a paste or an import. Every save, every
+// file reload and opening a song come through here; it renames once the title has settled.
 let renameTimer = 0;
+let filedTitle = null;   // the title the file name was last matched to
+function followTitle(delay = 1500) {
+  if (!files.on || !song.title.trim() || song.title === filedTitle) return;
+  clearTimeout(renameTimer);
+  renameTimer = setTimeout(renameToTitle, delay);
+}
 async function renameToTitle() {
   if (!files.on || !song.title.trim()) return;
+  const title = song.title;
   await files.flush();
   try {
     const r = await fetch(`/api/songs/${encodeURIComponent(files.id)}/rename`, {
@@ -806,7 +814,9 @@ async function renameToTitle() {
       body: JSON.stringify({ title: song.title }),
     });
     const out = await r.json();
-    if (!r.ok || out.id === files.id) return;
+    if (!r.ok) return;
+    filedTitle = title;
+    if (out.id === files.id) return;
     files.id = out.id;
     files.version = out.version;
     SongFiles.remember(out.id);
@@ -2556,6 +2566,7 @@ $('#copy-draft').addEventListener('click', async () => {
 function persist() {
   saveSong(song);
   files.save(song);
+  followTitle();
   clearTimeout(editTimer);
   editTimer = setTimeout(flushEdit, 1500);
 }
@@ -2592,6 +2603,7 @@ async function connectFiles() {
   watchTabs(id);
   song = normalizeSong(got);
   document.title = `${song.title || id} · highflowlab`;
+  followTitle(0);   // a song filed before its title arrived (e.g. 未命名 with a title) gets its name now
   logged = editState(song);
   syncControls();
   changed(true, false);

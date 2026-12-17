@@ -149,3 +149,14 @@ def test_a_conversation_from_the_server_is_taken_in_one_place():
                if name not in ("takeConv", "useConv", "leaveConv", "loadAgents")
                and re.search(r"\bagentConv = (?!null)|\bagentConvs = \[", body)]
     assert not outside, f"conversations taken from the server outside takeConv: {outside}"
+
+
+def test_the_file_follows_the_title_from_every_way_it_can_change():
+    # the title once followed only typing; a title an agent wrote stayed filed as 未命名
+    blocks = js_blocks()
+    assert "followTitle" in blocks["persist"], "saving does not check the file name against the title"
+    assert "followTitle" in blocks["connectFiles"], "opening a song does not check its file name"
+    assert re.search(r"onRemote:[\s\S]{0,400}followTitle\(", APP), "a file changed by another program is not checked"
+    assert "renameToTitle" not in re.sub(r"function (followTitle|renameToTitle)[\s\S]*?\n}\n", "", APP).replace(
+        "$('#title').addEventListener('change', () => { clearTimeout(renameTimer); renameToTitle(); });", ""), \
+        "renaming started from somewhere other than followTitle"
