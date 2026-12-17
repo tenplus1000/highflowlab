@@ -48,12 +48,27 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIENT_LOG = ROOT / "data" / "client-log.jsonl"
 
 
-def member_online(conv: dict) -> bool:
-    """Whether a conversation in the room is online there now (re-adopting must not change that)."""
+def member_state(conv: dict) -> str:
+    """"online", "offline" or "unknown" (the room did not answer, or does not list it) for a
+    conversation in the room; "none" when it is not in one. Only a known state is acted on."""
     if not conv.get("room"):
-        return True
+        return "none"
     here = room_bridge.room()
-    return any(m["name"] == conv["room"]["member"] and m["online"] for m in here.get("members", []))
+    for m in here.get("members", []):
+        if m["name"] == conv["room"]["member"]:
+            return "online" if m["online"] else "offline"
+    return "unknown"
+
+
+UNKNOWN = "查不到它在房間裡現在是上線還是下線（房間工具沒回應或沒列出它），沒有動它；等一下再試"
+
+
+def known_online(conv: dict) -> bool:
+    """Online or not, for re-adopting; refuses when the room cannot say."""
+    state = member_state(conv)
+    if state == "unknown":
+        raise RuntimeError(UNKNOWN)
+    return state != "offline"
 
 
 def find_bpm(song_id: str) -> dict:
@@ -297,11 +312,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         folder = conf[conv["vendor"]].get(key, "")
                         return folder or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
                     self.send_json(200, convs.set_account(parts[3], backend, home_of(conv["backend"]), home_of(backend),
-                                                          online=member_online(conv)))
+                                                          online=known_online(conv)))
                     return
                 if parts[4] == "leave":
                     # a page may be out of date: take it out only if the room says it is offline now
-                    if member_online(convs.get(parts[3])):
+                    state = member_state(convs.get(parts[3]))
+                    if state == "unknown":
+                        raise RuntimeError(UNKNOWN)
+                    if state == "online":
                         raise RuntimeError("它在房間裡是上線的：先讓它下線才能換廠商")
                     self.send_json(200, convs.leave_room(parts[3]))
                     return
@@ -310,7 +328,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     home = agent.settings()[conv["vendor"]].get(conv["backend"], "")
                     home = home or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
                     self.send_json(200, convs.set_model(parts[3], str(body.get("model") or ""), home,
-                                                        online=member_online(conv)))
+                                                        online=known_online(conv)))
                     return
                 if parts[4] == "keep":
                     self.send_json(200, convs.keep(parts[3]))

@@ -288,3 +288,21 @@ def test_a_failed_off_after_re_adopting_is_reported_not_hidden(tmp_path, monkeyp
     out = convs.set_model(c["id"], "opus", str(tmp_path), online=False)
     assert out["model"] == "opus" and "上線" in out["warning"]     # the change stands, the page is told
     assert "warning" not in convs.get(c["id"])                     # not stored with the conversation
+
+
+def test_only_a_known_offline_member_may_leave_or_be_re_adopted_offline(monkeypatch):
+    import serve
+    conv = {"room": {"id": "R1", "member": "甲"}}
+    for room, state in (({}, "unknown"), ({"id": "R1", "members": [{"name": "乙", "online": False}]}, "unknown"),
+                        ({"id": "R1", "members": [{"name": "甲", "online": True}]}, "online"),
+                        ({"id": "R1", "members": [{"name": "甲", "online": False}]}, "offline")):
+        monkeypatch.setattr(serve.room_bridge, "room", lambda r=room: r)
+        assert serve.member_state(conv) == state
+        if state == "unknown":
+            try:
+                serve.known_online(conv)
+            except RuntimeError as err:
+                assert "查不到" in str(err)
+            else:
+                raise AssertionError("an unknown state must not be acted on")
+    assert serve.member_state({"room": None}) == "none"

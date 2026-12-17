@@ -1934,15 +1934,22 @@ const unsaved = () => !!agentConv && agentConv.kept === false;
 const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null);
 
 const vendorOf = (key) => agentChoices.find((x) => !x.room && x.key === key)?.vendor || '';
-const memberOnline = (name) => !!agentChoices.roomInfo?.members?.find((m) => m.name === name)?.online;
+// true / false when the room says; undefined when it cannot (no answer, or it does not list it)
+const memberOnline = (name) => {
+  const m = agentChoices.roomInfo?.members?.find((x) => x.name === name);
+  return m ? !!m.online : undefined;
+};
 
 function acctMenu() {
   if (busyNow()) return;
   // online in the room, a conversation keeps its vendor: the other vendor's accounts are greyed
-  const locked = agentConv?.room && memberOnline(agentConv.room.member) ? vendorOf(agentConv.backend) : '';
+  // not knowing is treated like online: only a member the room reports offline may change vendor
+  const state = agentConv?.room ? memberOnline(agentConv.room.member) : false;
+  const locked = state !== false ? vendorOf(agentConv.backend) : '';
   const items = agentChoices.filter((x) => !x.room && x.ok).map((c) => ({
     text: c.label, on: c.key === (agentConv ? agentConv.backend : agentWho),
-    meta: locked && c.vendor !== locked ? '它在房間裡上線中：先下線才能換廠商' : modelLabel(c, modelOf(c)) || '',
+    meta: locked && c.vendor !== locked ? (state === undefined ? '查不到它在房間的狀態：等一下再試' : '它在房間裡上線中：先下線才能換廠商')
+      : modelLabel(c, modelOf(c)) || '',
     disabled: !!locked && c.vendor !== locked,
     click: () => pickAccount(c, modelOf(c)) }));
   popMenu($('#aw-acct'), items);
@@ -2083,7 +2090,8 @@ async function pickAccount(c, model) {
       }
     } else if (agentConv.room) {
       // the other vendor cannot go on with it: online in the room it stays; offline it leaves the room
-      if (memberOnline(agentConv.room.member)) { say('err', '它在房間裡上線中：先讓它下線才能換廠商'); return; }
+      const state = memberOnline(agentConv.room.member);
+      if (state !== false) { say('err', state === undefined ? '查不到它在房間的狀態：等一下再試' : '它在房間裡上線中：先讓它下線才能換廠商'); return; }
       const pick = await choiceBox(`換到 ${c.label} 會把 @${agentConv.room.member} 移出房間，並開一段新對話（兩家的對話紀錄不相通）。`, [
         { key: 'go', text: '換', primary: true }, { key: null, text: '取消' }]);
       if (pick === null) return;
