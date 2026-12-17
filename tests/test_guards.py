@@ -146,7 +146,7 @@ def test_every_room_command_result_is_checked():
 def test_a_conversation_from_the_server_is_taken_in_one_place():
     # updating only the conversation going on left the list and the room state behind
     outside = [name for name, body in js_blocks().items()
-               if name not in ("takeConv", "useConv", "leaveConv", "loadAgents")
+               if name not in ("takeConv", "useConv", "leaveConv", "loadAgents", "setConv")
                and re.search(r"\bagentConv = (?!null)|\bagentConvs = \[", body)]
     assert not outside, f"conversations taken from the server outside takeConv: {outside}"
 
@@ -179,6 +179,18 @@ def test_commands_belong_to_their_install_conversation():
     run = run[:run.index("\n}\n")]
     assert run.count("runStillHere(bar)") >= 2, "check the conversation before running and before sending the result back"
     leave = app[app.index("function leaveConv() {"):]
-    assert "retireRuns()" in leave[:leave.index("\n}\n")]
+    assert "setConv(null)" in leave[:leave.index("\n}\n")], "leaving goes through setConv (which ends the helper)"
+    end = app[app.index("function endInstall() {"):]
+    assert "retireRuns()" in end[:end.index("\n}\n")]
+    assert "endInstall()" in app[app.index("function setConv(v) {"):app.index("function endInstall() {")]
     serve = source(ROOT / "tools" / "serve.py")
     assert '.get("purpose") == "install"' in serve, "the server runs commands only for an install conversation"
+
+
+def test_the_conversation_changes_in_one_place():
+    # setConv ends the install helper when another conversation takes over: a second way in would skip it
+    app = source(ROOT / "src" / "app.js")
+    sets = [m.start() for m in re.finditer(r"\bagentConv = ", app)]
+    allowed = [app.index("let agentConv = null"), app.index("function setConv(v) {")]
+    stray = [app.count("\n", 0, at) + 1 for at in sets if not any(0 <= at - a < 120 for a in allowed)]
+    assert not stray, f"agentConv set outside setConv (lines {stray}): use setConv so the install helper ends"

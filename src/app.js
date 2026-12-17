@@ -2073,9 +2073,21 @@ async function setMemberModel(member, model) {
 
 // The one place a conversation the server sent back is taken in: the conversation going on, its line
 // in the list, a warning it carries, and (by default) the room's view of it (online or not).
+// The one place the conversation going on changes. Any conversation other than the install helper
+// ends the helper: its prepared request, and the commands it proposed, stay behind.
+function setConv(v) {
+  agentConv = v;
+  if (v?.purpose !== 'install') endInstall();
+}
+function endInstall() {
+  installNext = false;
+  if ($('#agent-msg').value.trim() === INSTALL_PROMPT.trim()) $('#agent-msg').value = '';
+  retireRuns();
+}
+
 async function takeConv(conv, { refresh = true } = {}) {
   const { warning, ...clean } = conv;
-  agentConv = clean;
+  setConv(clean);
   agentConvs = [clean, ...agentConvs.filter((v) => v.id !== clean.id)];
   if (warning) say('err', warning);
   if (refresh) await loadAgents();
@@ -2185,8 +2197,7 @@ async function pickRoom(c) {
 }
 
 function leaveConv() {
-  agentConv = null; agentRoomAfter = false; agentKeepNext = false; agentLoose = []; installNext = false;
-  retireRuns();
+  setConv(null); agentRoomAfter = false; agentKeepNext = false; agentLoose = [];
   delete agentPrefs.unsaved;
   saveAgentPrefs();
 }
@@ -2196,7 +2207,6 @@ function convMenu() {
   const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv && !installNext, click: async () => {
     if (agentConv || installNext) {
       if (agentConv && !(await leaveUnsaved())) return;
-      if ($('#agent-msg').value.trim() === INSTALL_PROMPT.trim()) $('#agent-msg').value = '';   // the helper's request was not sent
       leaveConv();                                    // also ends an install helper not yet started
       say('it', '開始新的對話');
     }
@@ -2215,7 +2225,7 @@ function convMenu() {
 }
 
 function useConv(v) {
-  agentConv = v;
+  setConv(v);
   agentRoomAfter = false;
   agentLoose = [];
   agentPrefs.account = v.backend;
@@ -2242,7 +2252,7 @@ async function loadAgents() {
     agentChoices.roomInfo = d.room || null;
     for (const m of d.room?.members || []) agentChoices.push({ key: `room:${m.name}`, label: m.name, ok: true, room: true, online: m.online });
     agentConvs = d.convs || [];
-    if (agentConv) agentConv = agentConvs.find((v) => v.id === agentConv.id) || agentConv;
+    if (agentConv) setConv(agentConvs.find((v) => v.id === agentConv.id) || agentConv);
     // a conversation that was going on, not saved, when the page was reloaded: carry on with it
     const left = !agentConv && agentPrefs.unsaved && agentConvs.find((v) => v.id === agentPrefs.unsaved && v.kept === false);
     if (left) useConv(left);
