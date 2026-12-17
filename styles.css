@@ -97,6 +97,7 @@ kbd {
 .title-input {
   flex: 1;
   min-width: 0;
+  max-width: 420px;
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -1139,6 +1140,21 @@ body.singing .singer-bar { width: 116px; }
 }
 .status-btn.set { color: var(--st); background: color-mix(in oklab, var(--st), transparent 85%); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st), transparent 55%); }
 .status-menu { min-width: 220px; }
+.owner-btn { flex: none; border: 0; border-radius: 999px; padding: 5px 12px; font: 600 13px var(--font); color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-btn.set { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent), transparent 50%); }
+.owner-pop { width: min(460px, calc(100vw - 16px)); padding: 12px; display: grid; gap: 8px; }
+.pp-list { display: grid; gap: 4px; }
+.pp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pp-main { border: 0; border-radius: 999px; padding: 4px 12px; background: rgba(255, 255, 255, 0.06); color: var(--text); font: 600 13px var(--font); cursor: pointer; }
+.pp-main.on { background: color-mix(in oklab, var(--accent), transparent 70%); color: var(--accent); }
+.pp-also { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.pp-links { display: inline-flex; gap: 8px; font-size: 12px; flex: 1; min-width: 0; }
+.pp-links a { color: var(--accent); }
+.pp-none, .pp-credit { font-size: 12px; color: var(--muted); }
+.pp-text { width: 100%; background: rgba(255, 255, 255, 0.04); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--font); resize: vertical; }
+.pp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-chip { border: 0; border-radius: 999px; padding: 3px 10px; background: rgba(255, 255, 255, 0.06); color: var(--text); font: 12px var(--font); cursor: pointer; }
+.pp-chip.on { background: color-mix(in oklab, var(--accent), transparent 70%); color: var(--accent); }
 .mi-status {
   margin-left: 8px;
   padding: 1px 8px;

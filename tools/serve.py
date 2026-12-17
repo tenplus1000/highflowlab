@@ -1,5 +1,7 @@
 """Serve the app locally (no browser caching), the song files, and the writing agent:
     GET  /api/songs                 → {"songs": [{id, title, bpm, beat, changed}]}
+    GET  /api/people                → {"people": [{id, name, links, rules}]}   (owners and singers, tools/people.py)
+    POST /api/people                {"person"} → the stored person (no id or an unknown one creates)
     POST /api/songs                 {"title", "song"} → {"id", "version"}   (a new file, never over one)
     GET  /api/songs/<id>            → {"song", "version"}
     GET  /api/songs/<id>?v          → {"version"}                              (cheap check for changes)
@@ -40,7 +42,8 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accounts  # noqa: E402
 import agent  # noqa: E402
-import convs  # noqa: E402
+import convs
+import people  # noqa: E402
 import room_bridge  # noqa: E402
 import songs  # noqa: E402
 
@@ -144,6 +147,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parts == ["api", "songs"]:
             self.send_json(200, {"songs": songs.listing()})
+            return
+        if parts == ["api", "people"]:
+            self.send_json(200, {"people": people.listing()})
             return
         if len(parts) == 3 and parts[:2] == ["api", "songs"]:
             try:
@@ -348,6 +354,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 taken = {m["name"] for m in here.get("members", [])}
                 self.send_json(200, convs.call_into_room(parts[3], here["id"], taken, home))
             except (ValueError, OSError, RuntimeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+        if parts == ["api", "people"]:
+            try:
+                self.send_json(200, people.save(body.get("person") or {}))
+            except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             return
         if parts == ["api", "agent", "room", "model"]:

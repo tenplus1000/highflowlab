@@ -1412,6 +1412,23 @@ function openSinger(n, chip) {
   input.value = current.name;
   input.autocomplete = 'off';
   input.spellcheck = false;
+  // a saved person (people/) can be picked: the singer then points at them
+  let person = current.person || '';
+  const known = document.createElement('div');
+  known.className = 'pp-chips';
+  const syncKnown = () => { for (const c of known.children) c.classList.toggle('on', c.dataset.id === person); };
+  for (const p of peopleList) {
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'pp-chip';
+    c.dataset.id = p.id;
+    c.textContent = p.name;
+    c.title = '選這位已存的人物';
+    c.addEventListener('click', () => { person = person === p.id ? '' : p.id; if (person) input.value = p.name; syncKnown(); });
+    known.append(c);
+  }
+  syncKnown();
+  input.addEventListener('input', () => { if (person && input.value.trim() !== peopleList.find((p) => p.id === person)?.name) { person = ''; syncKnown(); } });
   const grid_ = document.createElement('div');
   grid_.className = 'cp-grid';
   const taken = new Map(song.singers.map((x, k) => [singerColor(k, song), k]).filter(([, k]) => k !== n));
@@ -1461,7 +1478,7 @@ function openSinger(n, chip) {
     if (!name) { input.focus(); toast('先打名字'); return; }
     remember('singer-edit');
     const singers = song.singers.map((x) => ({ ...x }));
-    singers[n] = { name: name.slice(0, 30), ...(color ? { color } : {}) };
+    singers[n] = { name: name.slice(0, 30), ...(color ? { color } : {}), ...(person ? { person } : {}) };
     song = { ...song, singers };
     closeSinger();
     changed();
@@ -1474,7 +1491,10 @@ function openSinger(n, chip) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSinger(); }
   });
   actions.append(cancel, ok);
-  singerPop.append(head, input, grid_, mixHead, mixer, actions);
+  const knownHead = document.createElement('div');
+  knownHead.className = 'cp-head';
+  knownHead.textContent = peopleList.length ? '或選已存的人物' : '';
+  singerPop.append(head, input, ...(peopleList.length ? [knownHead, known] : []), grid_, mixHead, mixer, actions);
   singerPop.hidden = false;
   const r = chip.getBoundingClientRect();
   const w = singerPop.offsetWidth;
@@ -2646,6 +2666,146 @@ async function connectFiles() {
 
 // ---------- where the song is (status) ----------
 
+// ---------- people: the song's owners, and who sings, from one list (people/ beside the songs) ----------
+
+let peopleList = [];
+async function loadPeople() {
+  try {
+    const r = await fetch('/api/people');
+    if (r.ok) peopleList = (await r.json()).people || [];
+  } catch { /* no server: no list */ }
+  syncOwner();
+}
+async function savePerson(person) {
+  const r = await fetch('/api/people', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person }) });
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error || '存不了');
+  peopleList = [...peopleList.filter((p) => p.id !== out.id), out].sort((x, y) => x.name.localeCompare(y.name));
+  return out;
+}
+const personName = (id) => peopleList.find((p) => p.id === id)?.name || id;
+
+function syncOwner() {
+  const b = $('#owner');
+  b.textContent = song.owner ? `${personName(song.owner)}${song.others.length ? ` +${song.others.length}` : ''}` : '所有者';
+  b.classList.toggle('set', !!song.owner);
+  b.title = song.owner ? `這首歌是 ${[song.owner, ...song.others].map(personName).join('、')} 的（點一下改）` : '這首歌是誰的';
+}
+
+const ownerPop = $('#owner-pop');
+function setOwners(owner, others) {
+  remember('owner');
+  song = { ...song, owner, others: others.filter((x) => x && x !== owner) };
+  changed();
+  syncOwner();
+}
+
+function openOwner(editing = null) {
+  ownerPop.replaceChildren();
+  const add = (cls, text) => { const el = document.createElement('div'); el.className = cls; el.textContent = text; ownerPop.append(el); return el; };
+  if (editing) { personForm(editing); return; }
+  add('cp-head', '主要所有者');
+  const list = document.createElement('div');
+  list.className = 'pp-list';
+  for (const p of peopleList) {
+    const row = document.createElement('div');
+    row.className = 'pp-row';
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = `pp-main${song.owner === p.id ? ' on' : ''}`;
+    main.textContent = p.name;
+    main.title = '設成主要所有者';
+    main.addEventListener('click', () => { setOwners(song.owner === p.id ? '' : p.id, song.others); openOwner(); });
+    const also = document.createElement('label');
+    also.className = 'pp-also';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = song.others.includes(p.id);
+    box.disabled = song.owner === p.id;
+    box.addEventListener('change', () => setOwners(song.owner, box.checked ? [...song.others, p.id] : song.others.filter((x) => x !== p.id)));
+    also.append(box, ' 也是所有者');
+    const links = document.createElement('span');
+    links.className = 'pp-links';
+    for (const l of p.links || []) {
+      const a = document.createElement('a');
+      a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = l.label || new URL(l.url, location.href).hostname;
+      links.append(a);
+    }
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn small ghost';
+    edit.textContent = '編輯';
+    edit.addEventListener('click', () => openOwner(p));
+    row.append(main, also, links, edit);
+    list.append(row);
+  }
+  if (!peopleList.length) { const none = document.createElement('div'); none.className = 'pp-none'; none.textContent = '還沒有人物：先新增'; list.append(none); }
+  ownerPop.append(list);
+  const plus = document.createElement('button');
+  plus.type = 'button';
+  plus.className = 'btn small';
+  plus.textContent = '＋ 新增人物';
+  plus.addEventListener('click', () => openOwner({ name: '', links: [], rules: '' }));
+  ownerPop.append(plus);
+  add('cp-head', 'Credit');
+  add('pp-credit', 'credit 的格式之後補上，這裡先留著');
+  ownerPop.hidden = false;
+}
+
+// A person's name, links (one per line: label then the address) and where their own rules are.
+function personForm(person) {
+  const head = document.createElement('div');
+  head.className = 'cp-head';
+  head.textContent = person.id ? `編輯 ${person.name}` : '新的人物';
+  const name = document.createElement('input');
+  name.className = 'ed-text'; name.placeholder = '名字'; name.value = person.name; name.maxLength = 60;
+  const links = document.createElement('textarea');
+  links.className = 'pp-text'; links.rows = 3;
+  links.placeholder = '連結，一行一個：標籤 網址\n例：YouTube https://youtube.com/@…';
+  links.value = (person.links || []).map((l) => `${l.label ? `${l.label} ` : ''}${l.url}`).join('\n');
+  const rules = document.createElement('input');
+  rules.className = 'ed-text'; rules.placeholder = '他的規則放哪（路徑或網址，可不填）'; rules.value = person.rules || '';
+  const actions = document.createElement('div');
+  actions.className = 'sg-actions';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'btn small ghost'; cancel.textContent = '取消';
+  cancel.addEventListener('click', () => openOwner());
+  const ok = document.createElement('button');
+  ok.type = 'button'; ok.className = 'btn small primary'; ok.textContent = '存';
+  ok.addEventListener('click', async () => {
+    if (!name.value.trim()) { name.focus(); toast('先打名字'); return; }
+    const parsed = links.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const m = /^(.*?)\s*(https?:\/\/\S+)$/.exec(line);
+      return m ? { label: m[1].trim(), url: m[2] } : { label: '', url: line };
+    });
+    try {
+      const saved = await savePerson({ ...(person.id ? { id: person.id } : {}), name: name.value.trim(), links: parsed, rules: rules.value.trim() });
+      if (!song.owner) setOwners(saved.id, song.others);   // the first person added becomes the owner
+      syncOwner();
+      openOwner();
+    } catch (err) {
+      toast(`沒有存到：${err.message || err}`);
+    }
+  });
+  actions.append(cancel, ok);
+  ownerPop.append(head, name, links, rules, actions);
+  ownerPop.hidden = false;
+  name.focus();
+}
+
+$('#owner').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!ownerPop.hidden) { ownerPop.hidden = true; return; }
+  const r = $('#owner').getBoundingClientRect();
+  ownerPop.style.left = `${Math.max(8, r.left + window.scrollX - 120)}px`;
+  ownerPop.style.top = `${r.bottom + window.scrollY + 8}px`;
+  openOwner();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!ownerPop.hidden && !e.target.closest('#owner-pop, #owner')) ownerPop.hidden = true;
+});
+
 const statusMenu = $('#status-menu');
 
 // The audio is named by where the song is (beat / 歌曲 / 音檔) wherever the page shows it.
@@ -2661,6 +2821,7 @@ function syncAudioNames() {
 
 function syncStatus() {
   syncAudioNames();
+  syncOwner();
   const st = STATUSES.find((x) => x.key === song.status);
   const b = $('#status');
   b.textContent = st ? st.name : '標狀態';
@@ -2945,6 +3106,7 @@ $('#pick-clear').addEventListener('click', clearPicked);
 syncPicked();
 $('#redo').addEventListener('click', redo);
 connectFiles();
+loadPeople();
 
 // for tests and debugging in the console
 window.highflowlab = { get song() { return song; }, transport, grid, wave, songEnd: () => songEnd(song) };

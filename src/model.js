@@ -58,6 +58,9 @@ export function newSong({ bpm = 90, beatsPerRow = 8, bars = 8 } = {}) {
     markers: [],        // { beat, name } section labels at track beats
     rhymeColors: [],    // colour the writer picked for each rhyme group ('#rrggbb'), or null for the default
     status: '',         // where the song is (a STATUSES key)
+    owner: '',          // the main owner: a person id (people/<id>.json beside the songs)
+    others: [],         // more owners, person ids
+    credits: null,      // reserved: who did what (format to come)
     singers: [],        // { name, color? } who sings; a beat's `by` points here
     beatsPerRow,
     beats: Array.from({ length: bars * BEATS_PER_BAR }, () => emptyBeat()),
@@ -958,10 +961,14 @@ export function normalizeSong(obj) {
       ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
       : [],
     status: STATUSES.some((x) => x.key === foldStatus(obj.status)) ? foldStatus(obj.status) : '',
+    owner: typeof obj.owner === 'string' ? obj.owner.slice(0, 80) : '',
+    others: Array.isArray(obj.others) ? [...new Set(obj.others.filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 80)))].slice(0, 20) : [],
+    credits: obj.credits ?? null,
     singers: Array.isArray(obj.singers)
       ? obj.singers.slice(0, 50).map((x, n) => ({
         name: typeof x?.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 30) : `演唱者 ${n + 1}`,
         ...(typeof x?.color === 'string' && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}),
+        ...(typeof x?.person === 'string' && x.person ? { person: x.person.slice(0, 80) } : {}),
       }))
       : [],
     rhymeColors: Array.isArray(obj.rhymeColors)

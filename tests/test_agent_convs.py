@@ -317,3 +317,22 @@ def test_switching_login_takes_the_model_shown_beside_it(tmp_path, monkeypatch):
     c["session"] = "sid-3"
     convs.save(c)
     assert convs.set_account(c["id"], "a2", str(old), str(new), model="opus")["model"] == "opus"
+
+
+def test_people_are_stored_one_file_each_beside_the_songs(tmp_path, monkeypatch):
+    import people
+    monkeypatch.setenv("HFL_SONGS_DIR", str(tmp_path))
+    me = people.save({"name": "甲", "links": [{"label": "YT", "url": "https://youtube.com/@a"}, {"url": ""}]})
+    assert me["id"] == "甲" and me["links"] == [{"label": "YT", "url": "https://youtube.com/@a"}]
+    assert (tmp_path / "people" / "甲.json").exists()
+    other = people.save({"name": "甲"})                       # same name, another person
+    assert other["id"] == "甲-2"
+    people.save({"id": "甲", "name": "甲", "rules": "~/rules/a.md"})
+    assert [p["id"] for p in people.listing()] == ["甲", "甲-2"]
+    assert people.listing()[0]["rules"] == "~/rules/a.md"
+    try:
+        people.save({"name": " "})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a person needs a name")

@@ -482,3 +482,16 @@ test('the audio is named by where the song is; 未編曲 folds into 只有詞', 
   assert.equal(normalizeSong({ status: 'unarranged' }).status, 'words-only');
   assert.ok(!STATUSES.some((x) => x.key === 'unarranged'));
 });
+
+test('a song keeps its owner, other owners, reserved credits, and singers linked to people', () => {
+  const s = normalizeSong({ owner: '甲', others: ['乙', '乙', 3, ''], credits: { any: 1 }, singers: [{ name: '甲', person: '甲' }, { name: '丙' }] });
+  assert.equal(s.owner, '甲');
+  assert.deepEqual(s.others, ['乙']);
+  assert.deepEqual(s.credits, { any: 1 });
+  assert.equal(s.singers[0].person, '甲');
+  assert.equal(s.singers[1].person, undefined);
+  const empty = normalizeSong({});
+  assert.equal(empty.owner, '');
+  assert.deepEqual(empty.others, []);
+  assert.equal(empty.credits, null);
+});
