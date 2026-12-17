@@ -160,3 +160,13 @@ def test_the_file_follows_the_title_from_every_way_it_can_change():
     assert "renameToTitle" not in re.sub(r"function (followTitle|renameToTitle)[\s\S]*?\n}\n", "", APP).replace(
         "$('#title').addEventListener('change', () => { clearTimeout(renameTimer); renameToTitle(); });", ""), \
         "renaming started from somewhere other than followTitle"
+
+
+def test_the_install_helper_never_goes_to_a_room_member():
+    # it proposes commands that run on this computer when pressed: only the writer's own account answers
+    app = source(ROOT / "src" / "app.js")
+    send = app[app.index("async function sendAgent()"):]
+    assert "install && choice.room" in send[:send.index("fetch(")], "sendAgent must refuse install turns to a room member"
+    for fn in ("async function pickRoom(", "async function callIntoRoom("):
+        body = app[app.index(fn):]
+        assert "installing()" in body[:body.index("\n}\n")], f"{fn} must refuse while the install helper is open"

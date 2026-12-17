@@ -1961,7 +1961,8 @@ function syncWho() {
   memberBtn.hidden = !roomHere();
   memberBtn.textContent = member ? `@${member.label} ▾` : '房間成員 ▾';
   memberBtn.classList.toggle('on', !!member);
-  memberBtn.title = member
+  memberBtn.classList.toggle('off', installing());   // the install helper answers with an account only
+  memberBtn.title = installing() ? '安裝助手只用你自己的帳號；要找房間成員先開新對話' : member
     ? `房間裡的 ${member.label}：有自己的上下文，直接改歌檔${member.choice && !member.choice.online ? '（現在下線，訊息會留著）' : ''}`
     : `改找 ${roomHere()?.name || '房間'} 裡的成員`;
   // the conversation button
@@ -2172,6 +2173,7 @@ async function pickAccount(c, model) {
 
 async function pickRoom(c) {
   if (busyNow()) return;
+  if (installing()) { toast('安裝助手只用你自己的帳號；要找房間成員先開新對話'); return; }
   if (agentConv) {
     if (!(await leaveUnsaved())) return;
     leaveConv();
@@ -2304,6 +2306,7 @@ async function startSaving(intoRoom) {
 
 async function callIntoRoom() {
   if (!agentConv || agentConv.room) return;
+  if (installing()) { say('err', '安裝助手的對話不放進房間（它要你在這台電腦按執行）'); agentRoomAfter = false; return; }
   try {
     const res = await fetch(`/api/agent/convs/${agentConv.id}/room`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const out = await res.json();
@@ -2328,8 +2331,9 @@ function openAgent() {
   agentDot.classList.remove('unread');
   placeWin(agentPrefs.x ?? 24, agentPrefs.y ?? window.innerHeight - agentWin.offsetHeight - 16);
   syncSelectionNote();
-  loadAgents();
+  const loaded = loadAgents();
   $('#agent-msg').focus({ preventScroll: true });
+  return loaded;
 }
 
 function placeWin(x, y) {
@@ -2401,6 +2405,7 @@ async function sendAgent() {
     : agentChoices.find((c) => c.key === agentWho);
   if (!choice?.ok) { say('err', '先選一個 agent'); return; }
   const install = installing();     // the install helper: no grid, it proposes commands
+  if (install && choice.room) { say('err', '安裝助手只用你自己的帳號，不交給房間成員：先在帳號鈕選一個帳號'); return; }
   const selection = install ? '' : selectionText(song, picked);
   say('me', text + (selection ? `\n（附上選的 ${picked.size} 格）` : ''));
   $('#agent-msg').value = '';
@@ -2944,11 +2949,16 @@ $('#stems-install').addEventListener('click', async () => {
   const pick = await choiceBox('會打開 AI 對話，並放好一段請 AI 帶你安裝本機分軌模型的說明。\n說明不會自動送出：你看過、按「送出」才開始。AI 要執行的每一行指令，也都要你按「執行」才會跑。', [
     { key: 'go', text: '打開', primary: true }, { key: null, text: '取消' }]);
   if (pick !== 'go') return;
-  openAgent();
+  await openAgent();                       // the account list first: the helper needs one of them
   if (agentConv) {
     if (!(await leaveUnsaved())) return;
     leaveConv();
   }
+  // the helper is a conversation with one of the writer's own accounts, never a room member
+  const accounts = agentChoices.filter((x) => !x.room && x.ok);
+  const acct = accounts.find((x) => x.key === agentWho) || accounts.find((x) => x.key === agentPrefs.account) || accounts[0];
+  if (!acct) { say('err', '安裝助手要用你自己的 Claude 或 Codex 帳號，這裡還沒有可用的帳號（見 README 的 agent 設定）'); return; }
+  agentWho = acct.key;
   installNext = true;                      // a conversation of its own: each step builds on the last one's result
   say('it', '新對話：安裝本機分軌模型（原本的對話留在「之前的對話」）');
   syncWho();
