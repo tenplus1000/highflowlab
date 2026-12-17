@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf, slotsInBeats,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, removeBeats, mergeBeats, splitBeat, spanOf, headOf, slotsInBeats,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -392,7 +392,7 @@ test('a song keeps its status; unknown or missing ones are not marked', () => {
   assert.equal(normalizeSong({ status: 'demo' }).status, 'demo');
   assert.equal(normalizeSong({ status: 'whatever' }).status, '');
   assert.equal(normalizeSong({}).status, '');
-  assert.equal(STATUSES.length, 10);
+  assert.equal(STATUSES.length, 9);
 });
 
 test('removing beats pulls the rest of the section forward, or the whole song by whole bars', () => {
@@ -471,4 +471,14 @@ test('merging next to a merged cell takes all the beats it covers', () => {
   assert.equal(spanOf(m, 3), 3);
   assert.equal(m.beats[3].slots.filter(Boolean).map((t) => t.t).join(''), '說一起唱歌');
   assert.equal(headOf(m, 5), 3);
+});
+
+test('the audio is named by where the song is; 未編曲 folds into 只有詞', () => {
+  assert.equal(audioKind('beat-only').name, 'beat');
+  assert.equal(audioKind('unrecorded').name, 'beat');
+  assert.equal(audioKind('words-only').name, '音檔');
+  assert.equal(audioKind('').name, '音檔');
+  for (const s of ['demo', 'tracked', 'mastered', 'karaoke', 'released', 'hf-done']) assert.equal(audioKind(s).name, '歌曲');
+  assert.equal(normalizeSong({ status: 'unarranged' }).status, 'words-only');
+  assert.ok(!STATUSES.some((x) => x.key === 'unarranged'));
 });

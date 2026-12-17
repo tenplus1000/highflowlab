@@ -18,8 +18,7 @@ export const MAX_RHYMES = 100;
 // Where a song is on its way out, in order. A song holds one key ('' = not marked yet).
 export const STATUSES = [
   { key: 'beat-only', name: '只有 beat', note: '有 beat，還沒有詞' },
-  { key: 'words-only', name: '只有詞', note: '有詞，還沒有 beat' },
-  { key: 'unarranged', name: '未編曲', note: '詞和想法有了，還沒編曲' },
+  { key: 'words-only', name: '只有詞', note: '有詞和想法，還沒有 beat、還沒編曲' },
   { key: 'unrecorded', name: '未錄音', note: '編好了，還沒錄' },
   { key: 'demo', name: 'demo', note: '錄了 demo' },
   { key: 'tracked', name: '過檔', note: '正式錄好，檔案過好了' },
@@ -28,6 +27,19 @@ export const STATUSES = [
   { key: 'released', name: '發行', note: '發了，有連結和字幕' },
   { key: 'hf-done', name: 'HF 成品', note: '全部都有，格式校正完' },
 ];
+
+// Older songs may carry a status that was folded into another.
+const STATUS_FOLDED = { unarranged: 'words-only' };
+export const foldStatus = (status) => STATUS_FOLDED[status] || status;
+
+// What the song's audio is, by where the song is: a beat to write on, the song itself, or just
+// an audio file. It names the audio wherever the page shows it.
+export function audioKind(status) {
+  const at = STATUSES.findIndex((x) => x.key === status);
+  if (status === 'beat-only' || status === 'unrecorded') return { key: 'beat', name: 'beat' };
+  if (at >= STATUSES.findIndex((x) => x.key === 'demo')) return { key: 'song', name: '歌曲' };
+  return { key: 'audio', name: '音檔' };
+}
 
 export function emptyBeat(n = 1) {
   return { slots: Array(n).fill(null) };
@@ -945,7 +957,7 @@ export function normalizeSong(obj) {
     rests: Array.isArray(obj.rests)
       ? obj.rests.filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0])
       : [],
-    status: STATUSES.some((x) => x.key === obj.status) ? obj.status : '',
+    status: STATUSES.some((x) => x.key === foldStatus(obj.status)) ? foldStatus(obj.status) : '',
     singers: Array.isArray(obj.singers)
       ? obj.singers.slice(0, 50).map((x, n) => ({
         name: typeof x?.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 30) : `演唱者 ${n + 1}`,

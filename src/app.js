@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
+  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, foldStatus, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -2648,7 +2648,19 @@ async function connectFiles() {
 
 const statusMenu = $('#status-menu');
 
+// The audio is named by where the song is (beat / 歌曲 / 音檔) wherever the page shows it.
+function syncAudioNames() {
+  const name = audioKind(song.status).name;
+  const kind = /^[a-z]/i.test(name) ? ` ${name} ` : name;   // a Latin word gets spaces around it
+  $('#beat-on').textContent = name === 'beat' ? 'Beat' : name;
+  $('#beat-vol').setAttribute('aria-label', `${kind}音量`.trim());
+  $('#beat-pick').textContent = `選${kind}`.trim();
+  if (!transport.buffer) $('#beat-name').textContent = `把${kind}拖進來，或按左邊選檔案`;
+  $('#bpm-detect').title = `從${kind}的聲音偵測 BPM`;
+}
+
 function syncStatus() {
+  syncAudioNames();
   const st = STATUSES.find((x) => x.key === song.status);
   const b = $('#status');
   b.textContent = st ? st.name : '標狀態';
@@ -2852,7 +2864,7 @@ function syncSongMenu(list, id) {
     b.innerHTML = '<span class="mi-title"></span><span class="mi-meta"></span>';
     b.querySelector('.mi-title').textContent = s.title || s.id;
     b.querySelector('.mi-meta').textContent = [s.bpm ? `${s.bpm} BPM` : '', when].filter(Boolean).join(' · ');
-    const st = STATUSES.find((x) => x.key === s.status);
+    const st = STATUSES.find((x) => x.key === foldStatus(s.status));
     if (st) {
       const tag = document.createElement('span');
       tag.className = `mi-status st-${st.key}`;
