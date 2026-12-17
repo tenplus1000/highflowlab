@@ -88,16 +88,25 @@ def after_turn(cid: str, session: str, model: str) -> dict | None:
     return save(conv)
 
 
-def set_model(cid: str, model: str, home: str) -> dict:
+def _readopt(conv: dict, account: str, model: str, online: bool) -> None:
+    """Run `room adopt` again (new account or model). Adopting marks it online, so one that was
+    offline is marked offline again, as itself."""
+    out = subprocess.run([str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", conv["room"]["id"],
+                          "--account", account, *(["--model", model] if model else [])],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        raise RuntimeError((out.stderr or out.stdout or "房間沒有接受").strip()[-300:])
+    if not online:
+        subprocess.run([str(ROOM_BIN), "off", conv["room"]["member"], "--session", conv["session"]],
+                       capture_output=True, text=True, timeout=30)
+
+
+def set_model(cid: str, model: str, home: str, online: bool = True) -> dict:
     """Change the model a conversation answers with; one in the room is re-adopted with it, so the
     room wakes it with the new model."""
     conv = get(cid)
     if conv.get("room"):
-        out = subprocess.run([str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", conv["room"]["id"],
-                              "--account", room_account(conv["vendor"], home), "--model", model],
-                             capture_output=True, text=True, timeout=60)
-        if out.returncode:
-            raise RuntimeError((out.stderr or out.stdout or "換不了模型").strip()[-300:])
+        _readopt(conv, room_account(conv["vendor"], home), model, online)
     conv["model"] = model
     return save(conv)
 
@@ -134,18 +143,13 @@ def copy_session(conv: dict, old_home: str, new_home: str) -> None:
             shutil.copytree(extra, dest.parent / sid, dirs_exist_ok=True)
 
 
-def set_account(cid: str, backend: str, old_home: str, new_home: str) -> dict:
+def set_account(cid: str, backend: str, old_home: str, new_home: str, online: bool = True) -> dict:
     """Go on with the same conversation under another login of the same vendor; one in the room is
     re-adopted with that account (the room refuses while it is answering)."""
     conv = get(cid)
     copy_session(conv, old_home, new_home)
     if conv.get("room"):
-        out = subprocess.run([str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", conv["room"]["id"],
-                              "--account", room_account(conv["vendor"], new_home),
-                              *(["--model", conv["model"]] if conv.get("model") else [])],
-                             capture_output=True, text=True, timeout=60)
-        if out.returncode:
-            raise RuntimeError((out.stderr or out.stdout or "換不了帳號").strip()[-300:])
+        _readopt(conv, room_account(conv["vendor"], new_home), conv.get("model") or "", online)
     conv["backend"] = backend
     return save(conv)
 

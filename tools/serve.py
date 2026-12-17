@@ -48,6 +48,14 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIENT_LOG = ROOT / "data" / "client-log.jsonl"
 
 
+def member_online(conv: dict) -> bool:
+    """Whether a conversation in the room is online there now (re-adopting must not change that)."""
+    if not conv.get("room"):
+        return True
+    here = room_bridge.room()
+    return any(m["name"] == conv["room"]["member"] and m["online"] for m in here.get("members", []))
+
+
 def find_bpm(song_id: str) -> dict:
     """The beat's tempo, found by tools/beat_bpm.py with the project's .venv (librosa)."""
     try:
@@ -288,7 +296,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     def home_of(key):
                         folder = conf[conv["vendor"]].get(key, "")
                         return folder or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
-                    self.send_json(200, convs.set_account(parts[3], backend, home_of(conv["backend"]), home_of(backend)))
+                    self.send_json(200, convs.set_account(parts[3], backend, home_of(conv["backend"]), home_of(backend),
+                                                          online=member_online(conv)))
                     return
                 if parts[4] == "leave":
                     self.send_json(200, convs.leave_room(parts[3]))
@@ -297,7 +306,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     conv = convs.get(parts[3])
                     home = agent.settings()[conv["vendor"]].get(conv["backend"], "")
                     home = home or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
-                    self.send_json(200, convs.set_model(parts[3], str(body.get("model") or ""), home))
+                    self.send_json(200, convs.set_model(parts[3], str(body.get("model") or ""), home,
+                                                        online=member_online(conv)))
                     return
                 if parts[4] == "keep":
                     self.send_json(200, convs.keep(parts[3]))

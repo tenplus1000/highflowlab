@@ -1782,7 +1782,13 @@ let agentRoomAfter = false;    // "save and put in the room": do the second half
 let agentKeepNext = false;     // "save" pressed before the first sentence: the conversation it starts is saved
 let agentLoose = [];     // single-shot exchanges shown since the last conversation started: carried over when saving
 agentPrefs.models ||= {};      // the model picked for each account
-const modelOf = (c) => (c && !c.room ? agentPrefs.models[c.key] || c.default || '' : '');
+// The one place that says which model an account answers with now: the conversation going on under
+// that account, else what was last picked for it, else its default. Every button and every send asks here.
+const modelOf = (c) => {
+  if (!c || c.room) return '';
+  if (agentConv && agentConv.backend === c.key && agentConv.model) return agentConv.model;
+  return agentPrefs.models[c.key] || c.default || '';
+};
 const modelLabel = (c, id) => (c?.models || []).find((m) => m.id === id)?.label || id;
 
 function say(kind, text) {
@@ -1874,7 +1880,8 @@ function syncWho() {
   // the member answering: a room member picked, or this conversation once it went into the room
   const member = agentConv?.room ? { label: agentConv.room.member, conv: agentConv } : c?.room ? { label: c.label, choice: c } : null;
   const accounts = agentChoices.filter((x) => !x.room && x.ok);
-  const acct = c && !c.room ? c : accounts.find((x) => x.key === agentPrefs.account) || accounts[0];
+  const acct = (agentConv && accounts.find((x) => x.key === agentConv.backend))
+    || (c && !c.room && c.ok ? c : accounts.find((x) => x.key === agentPrefs.account) || accounts[0]);
   const acctBtn = $('#aw-acct');
   acctBtn.textContent = acct ? `${acct.label} ▾` : '沒有可用的帳號';
   acctBtn.classList.toggle('on', !member && !!acct);
@@ -1930,6 +1937,7 @@ const vendorOf = (key) => agentChoices.find((x) => !x.room && x.key === key)?.ve
 const memberOnline = (name) => !!agentChoices.roomInfo?.members?.find((m) => m.name === name)?.online;
 
 function acctMenu() {
+  if (busyNow()) return;
   // online in the room, a conversation keeps its vendor: the other vendor's accounts are greyed
   const locked = agentConv?.room && memberOnline(agentConv.room.member) ? vendorOf(agentConv.backend) : '';
   const items = agentChoices.filter((x) => !x.room && x.ok).map((c) => ({
@@ -1941,6 +1949,7 @@ function acctMenu() {
 }
 
 function modelMenu() {
+  if (busyNow()) return;
   const c = current();
   const member = agentConv?.room ? { label: agentConv.room.member, conv: agentConv } : c?.room ? { label: c.label, choice: c } : null;
   if (member) {
@@ -1955,6 +1964,7 @@ function modelMenu() {
 }
 
 function memberMenu() {
+  if (busyNow()) return;
   const members = agentChoices.filter((x) => x.room);
   if (!members.length) { popMenu($('#aw-member'), [{ text: '房間裡沒有成員', disabled: true }]); return; }
   popMenu($('#aw-member'), members.map((c) => ({ text: c.label, meta: c.online ? '' : '下線中，訊息會留著',
@@ -1967,13 +1977,17 @@ function memberModel(member) {
     : agentChoices.roomInfo?.members?.find((m) => m.name === member.label) || {};
   const acct = agentChoices.find((x) => !x.room && x.key === (member.conv ? member.conv.backend : info.account_key));
   const models = acct?.models || [];
-  const id = info.model || '';
+  const pending = memberModelSet.get(member.label);
+  if (pending && (pending.model === (info.model || "") || Date.now() - pending.at > 60000)) memberModelSet.delete(member.label);
+  const id = memberModelSet.get(member.label)?.model ?? info.model ?? '';
   const text = id ? (acct ? modelLabel(acct, id) : id) : '帳號預設';
   if (!member.conv && !info.background) return { text: '在它自己的視窗裡選', can: false, why: `${member.label} 是自己開視窗的對話：在它的視窗裡換模型（/model）`, models, id };
   if (!models.length) return { text, can: false, why: '這台電腦沒有它那個帳號的模型清單', models, id };
   return { text, can: true, why: '', models, id };
 }
 const roomAccountOf = (conv) => conv.backend;
+// member -> {model, at}: a model just set, shown until the room reports it (it refreshes every few seconds)
+const memberModelSet = new Map();
 
 async function setMemberModel(member, model) {
   if (busyNow()) return;
@@ -1984,6 +1998,7 @@ async function setMemberModel(member, model) {
     const out = await res.json();
     if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
     if (member.conv) agentConv = out;
+    else memberModelSet.set(member.label, { model, at: Date.now() });
     say('it', `${member.label} 改用 ${model}，下一輪開始用`);
     await loadAgents();
   } catch (err) {
@@ -1992,9 +2007,11 @@ async function setMemberModel(member, model) {
 }
 
 // Anything that changes who answers or which conversation goes on waits while it answers.
+let roomPosting = false;   // a message to a room member is on its way (until the room acknowledges it)
 function busyNow() {
-  if (agentBusy) say('err', '它還在回，等回完再換');
-  return agentBusy;
+  const busy = agentBusy || roomPosting;
+  if (busy) say('err', '它還在回，等回完再換');
+  return busy;
 }
 
 async function leaveUnsaved() {
@@ -2108,10 +2125,11 @@ function useConv(v) {
   agentConv = v;
   agentRoomAfter = false;
   agentLoose = [];
+  agentPrefs.account = v.backend;
+  if (v.model) agentPrefs.models[v.backend] = v.model;
   if (!v.room) {
     agentWho = v.backend;
     agentPrefs.who = v.backend;
-    if (v.model) agentPrefs.models[v.backend] = v.model;
     agentSingle = false;
     agentPrefs.single = false;
   }
@@ -2289,7 +2307,7 @@ $('#agent-msg').addEventListener('keydown', (e) => {
 
 async function sendAgent() {
   const text = $('#agent-msg').value.trim();
-  if (!text || agentBusy) return;
+  if (!text || busyNow()) return;
   // a saved conversation that went into the room is a room member now
   const choice = agentConv?.room ? { key: `room:${agentConv.room.member}`, label: agentConv.room.member, ok: true, room: true, online: true }
     : agentChoices.find((c) => c.key === agentWho);
@@ -2359,6 +2377,7 @@ async function sendToRoom(choice, text, selection) {
   const name = choice.label;
   await files.flush();   // it reads the file: let it see what is on screen
   let seq;
+  roomPosting = true;
   try {
     const res = await fetch('/api/agent/room', {
       method: 'POST',
@@ -2371,6 +2390,8 @@ async function sendToRoom(choice, text, selection) {
   } catch (err) {
     say('err', `送不到房間：${err.message || err}`);
     return;
+  } finally {
+    roomPosting = false;
   }
   const wait = say('wait', `已送到房間，等 ${name} 回${choice.online ? '' : '（它現在下線，上線後才會看到）'}`);
   // One watcher per member: messages sent while it is still answering wait in line, and each of

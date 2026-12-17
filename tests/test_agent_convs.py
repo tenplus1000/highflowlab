@@ -247,3 +247,27 @@ def test_a_background_members_model_is_changed_with_room_model(monkeypatch):
     room_bridge.set_model("甲", "opus")
     room_bridge.set_model("甲", "")
     assert calls == [["model", "甲", "opus", "--user", "--room", "R1"], ["model", "甲", "default", "--user", "--room", "R1"]]
+
+
+def test_re_adopting_an_offline_conversation_keeps_it_offline(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    monkeypatch.setenv("ROOMS_CLAUDE_HOMES", f"main={tmp_path}:side={tmp_path / 'b'}")
+    (tmp_path / "b" / "projects" / "-w").mkdir(parents=True)
+    (tmp_path / "projects" / "-w").mkdir(parents=True)
+    (tmp_path / "projects" / "-w" / "sid-8.jsonl").write_text("{}")
+    c = convs.create("main", "claude", "haiku", "下線中")
+    c.update(session="sid-8", room={"id": "R1", "member": "下線中"})
+    convs.save(c)
+    calls = []
+
+    class Done:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1]) or Done())
+    convs.set_model(c["id"], "opus", str(tmp_path), online=False)
+    convs.set_account(c["id"], "side", str(tmp_path), str(tmp_path / "b"), online=False)
+    assert calls == ["adopt", "off", "adopt", "off"]       # adopting marks it online: put back offline
+    calls.clear()
+    convs.set_model(c["id"], "sonnet", str(tmp_path / "b"), online=True)
+    assert calls == ["adopt"]

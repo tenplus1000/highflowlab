@@ -109,3 +109,21 @@ def test_the_shared_checks_exist():
     # the rule above only means something if the checks it asks for are there
     for name in ("busyNow", "leaveUnsaved"):
         assert re.search(rf"^(async )?function {name}\(", APP, re.M), f"{name} is called but not defined in app.js"
+
+
+def test_every_agent_button_checks_before_it_opens():
+    # a menu that opens while a reply is coming lets a switch be picked and only refused after;
+    # each button's own handler asks busyNow first
+    blocks = js_blocks()
+    for name in ("acctMenu", "modelMenu", "memberMenu", "convMenu", "startSaving", "sendAgent"):
+        body = blocks.get(name, "")
+        assert body, f"{name} is gone"
+        first = [ln.strip() for ln in body.splitlines()[1:] if ln.strip() and not ln.strip().startswith("//")]
+        assert any("busyNow()" in ln for ln in first[:2]), f"{name} does not ask busyNow first: {first[:2]}"
+
+
+def test_busy_covers_everything_in_flight():
+    body = js_blocks()["busyNow"]
+    for flag in ("agentBusy", "roomPosting"):
+        assert flag in body, f"busyNow does not look at {flag}"
+    assert re.search(r"finally \{\s*roomPosting = false", APP), "roomPosting is not cleared when the post ends"
