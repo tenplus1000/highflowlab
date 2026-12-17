@@ -88,6 +88,20 @@ def after_turn(cid: str, session: str, model: str) -> dict | None:
     return save(conv)
 
 
+def set_model(cid: str, model: str, home: str) -> dict:
+    """Change the model a conversation answers with; one in the room is re-adopted with it, so the
+    room wakes it with the new model."""
+    conv = get(cid)
+    if conv.get("room"):
+        out = subprocess.run([str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", conv["room"]["id"],
+                              "--account", room_account(conv["vendor"], home), "--model", model],
+                             capture_output=True, text=True, timeout=60)
+        if out.returncode:
+            raise RuntimeError((out.stderr or out.stdout or "換不了模型").strip()[-300:])
+    conv["model"] = model
+    return save(conv)
+
+
 def keep(cid: str) -> dict:
     conv = get(cid)
     conv["kept"] = True

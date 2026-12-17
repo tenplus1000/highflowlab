@@ -13,6 +13,7 @@
                                      "single", "conv", "history"} → {"ok", "result" | "error", "conv"?}
     POST /api/agent/convs/<id>/room → the conversation, now a member of the room this page is linked to
     POST /api/agent/convs/<id>/rename {"name"} → the conversation
+    POST /api/agent/convs/<id>/model  {"model"} → the conversation (one in the room is re-adopted)
     POST /api/agent/convs/<id>/keep   → the conversation, now saved
     POST /api/agent/convs/<id>/drop   → {"ok"} (an unsaved one only)
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
@@ -265,10 +266,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                             str(body.get("history") or ""), body.get("keep") is True)
             self.send_json(200, out)
             return
-        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop"):
+        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop", "model"):
             try:
                 if parts[4] == "rename":
                     self.send_json(200, convs.rename(parts[3], str(body.get("name") or "")))
+                    return
+                if parts[4] == "model":
+                    conv = convs.get(parts[3])
+                    home = agent.settings()[conv["vendor"]].get(conv["backend"], "")
+                    home = home or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
+                    self.send_json(200, convs.set_model(parts[3], str(body.get("model") or ""), home))
                     return
                 if parts[4] == "keep":
                     self.send_json(200, convs.keep(parts[3]))

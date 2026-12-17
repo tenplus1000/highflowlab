@@ -1871,20 +1871,35 @@ const current = () => agentChoices.find((c) => c.key === agentWho);
 
 function syncWho() {
   const c = current();
-  const main = $('#aw-pick-main');
-  if (agentConv?.room) {
-    main.textContent = `房間：${agentConv.room.member}`;
-  } else if (!c) {
-    main.textContent = '沒有可用的 agent';
-  } else if (c.room) {
-    main.textContent = `房間：${c.label}`;
+  // the member answering: a room member picked, or this conversation once it went into the room
+  const member = agentConv?.room ? { label: agentConv.room.member, conv: agentConv } : c?.room ? { label: c.label, choice: c } : null;
+  const accounts = agentChoices.filter((x) => !x.room && x.ok);
+  const acct = c && !c.room ? c : accounts.find((x) => x.key === agentPrefs.account) || accounts[0];
+  const acctBtn = $('#aw-acct');
+  acctBtn.textContent = acct ? `${acct.label} ▾` : '沒有可用的帳號';
+  acctBtn.classList.toggle('on', !member && !!acct);
+  acctBtn.disabled = !accounts.length;
+  acctBtn.title = member ? '改用自己的帳號回（不找房間成員）' : '用哪個帳號回';
+  const modelBtn = $('#aw-model');
+  if (member) {
+    const m = memberModel(member);
+    modelBtn.textContent = `${m.text} ▾`;
+    modelBtn.disabled = !m.can;
+    modelBtn.title = m.can ? `換 ${member.label} 用的模型` : m.why;
   } else {
-    const m = modelOf(c);
-    main.textContent = m ? `${c.label} · ${modelLabel(c, m)}` : c.label;
+    const id = modelOf(acct);
+    modelBtn.textContent = `${acct ? modelLabel(acct, id) || '預設' : '模型'} ▾`;
+    modelBtn.disabled = !acct || !(acct.models || []).length;
+    modelBtn.title = '這個帳號用哪個模型';
   }
-  main.title = c?.room
-    ? `房間裡的 ${c.label}：有自己的上下文，直接改歌檔${c.online ? '' : '（現在下線，訊息會留著）'}`
-    : '看格子回答。勾「單次」＝每次只回一次；不勾＝記得前面聊過的（要留下來按「存成對話」）';
+  modelBtn.classList.toggle('on', !!member || !!acct);
+  const memberBtn = $('#aw-member');
+  memberBtn.hidden = !roomHere();
+  memberBtn.textContent = member ? `@${member.label} ▾` : '房間成員 ▾';
+  memberBtn.classList.toggle('on', !!member);
+  memberBtn.title = member
+    ? `房間裡的 ${member.label}：有自己的上下文，直接改歌檔${member.choice && !member.choice.online ? '（現在下線，訊息會留著）' : ''}`
+    : `改找 ${roomHere()?.name || '房間'} 裡的成員`;
   // the conversation button
   const conv = $('#aw-conv');
   const name = agentConv ? agentConv.name : '新對話';
@@ -1911,25 +1926,63 @@ function syncWho() {
 const unsaved = () => !!agentConv && agentConv.kept === false;
 const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null);
 
-function pickMenu() {
-  const items = [];
-  // accounts this computer is not signed in to are not shown at all
-  for (const c of agentChoices.filter((x) => !x.room && x.ok)) {
-    items.push({ head: c.label });
-    for (const m of c.models || []) {
-      items.push({ text: m.label, indent: true, on: c.key === agentWho && modelOf(c) === m.id,
-        click: () => pickAccount(c, m.id) });
-    }
-  }
-  const members = agentChoices.filter((x) => x.room);
-  if (members.length) {
-    items.push({ head: `房間成員（${roomHere()?.name || ''}）` });
-    for (const c of members) items.push({ text: c.label, meta: c.online ? '' : '下線中，訊息會留著', indent: true, on: c.key === agentWho && !agentConv, click: () => pickRoom(c) });
-  }
-  popMenu($('#aw-pick-main'), items);
+function acctMenu() {
+  const items = agentChoices.filter((x) => !x.room && x.ok).map((c) => ({
+    text: c.label, meta: modelLabel(c, modelOf(c)) || '', on: c.key === agentWho,
+    click: () => pickAccount(c, modelOf(c)) }));
+  popMenu($('#aw-acct'), items);
 }
 
-// Leaving a conversation that was not saved: save it, drop it, or stay. false = stay.
+function modelMenu() {
+  const c = current();
+  const member = agentConv?.room ? { label: agentConv.room.member, conv: agentConv } : c?.room ? { label: c.label, choice: c } : null;
+  if (member) {
+    const m = memberModel(member);
+    if (!m.can) return;
+    popMenu($('#aw-model'), m.models.map((x) => ({ text: x.label, on: x.id === m.id, click: () => setMemberModel(member, x.id) })));
+    return;
+  }
+  const acct = c && !c.room ? c : null;
+  if (!acct) return;
+  popMenu($('#aw-model'), (acct.models || []).map((m) => ({ text: m.label, on: modelOf(acct) === m.id, click: () => pickAccount(acct, m.id) })));
+}
+
+function memberMenu() {
+  const members = agentChoices.filter((x) => x.room);
+  if (!members.length) { popMenu($('#aw-member'), [{ text: '房間裡沒有成員', disabled: true }]); return; }
+  popMenu($('#aw-member'), members.map((c) => ({ text: c.label, meta: c.online ? '' : '下線中，訊息會留著',
+    on: (c.key === agentWho && !agentConv) || agentConv?.room?.member === c.label, click: () => pickRoom(c) })));
+}
+
+// The model a room member answers with, and whether this page may change it.
+function memberModel(member) {
+  const info = member.conv ? { account: roomAccountOf(member.conv), model: member.conv.model }
+    : agentChoices.roomInfo?.members?.find((m) => m.name === member.label) || {};
+  const acct = agentChoices.find((x) => !x.room && x.key === (member.conv ? member.conv.backend : info.account_key));
+  const models = acct?.models || [];
+  const id = info.model || '';
+  const text = id ? modelLabel(acct, id) : acct ? `${modelLabel(acct, '') || '預設'}` : '成員的模型';
+  if (!member.conv && !info.can_set_model) return { text, can: false, why: info.why_not_model || '房間工具還沒提供換這個成員模型的方法', models, id };
+  return { text, can: models.length > 0, why: '這個帳號沒有可選的模型', models, id };
+}
+const roomAccountOf = (conv) => conv.backend;
+
+async function setMemberModel(member, model) {
+  if (busyNow()) return;
+  try {
+    const url = member.conv ? `/api/agent/convs/${member.conv.id}/model` : '/api/agent/room/model';
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, name: member.label }) });
+    const out = await res.json();
+    if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
+    if (member.conv) agentConv = out;
+    say('it', `${member.label} 改用 ${model}`);
+    await loadAgents();
+  } catch (err) {
+    say('err', `沒有換成：${err.message || err}`);
+  }
+}
+
 // Anything that changes who answers or which conversation goes on waits while it answers.
 function busyNow() {
   if (agentBusy) say('err', '它還在回，等回完再換');
@@ -1972,6 +2025,7 @@ async function pickAccount(c, model) {
     say('it', `換成 ${c.label}，接下來是新的對話`);
   }
   agentPrefs.models[c.key] = model;
+  agentPrefs.account = c.key;
   agentWho = c.key;
   agentPrefs.who = c.key;
   saveAgentPrefs();
@@ -2037,8 +2091,7 @@ function useConv(v) {
 
 async function loadAgents() {
   // until the list is here there is nothing to pick: an early click would open an empty menu
-  $('#aw-pick-main').disabled = true;
-  $('#aw-pick-arrow').disabled = true;
+  for (const id of ['#aw-acct', '#aw-model', '#aw-member']) $(id).disabled = true;
   try {
     const d = await (await fetch('/api/agent')).json();
     agentChoices = (d.backends || []).map((b) => ({ ...b }));
@@ -2056,13 +2109,13 @@ async function loadAgents() {
     $('#agent-state').textContent = '要用 tools/serve.py 開伺服器才有 agent';
   }
   if (!agentChoices.some((c) => c.key === agentWho && c.ok)) agentWho = agentChoices.find((c) => c.ok)?.key || agentWho;
-  $('#aw-pick-main').disabled = !agentChoices.some((c) => c.ok);
-  $('#aw-pick-arrow').disabled = !agentChoices.some((c) => c.ok);
+  $('#aw-member').disabled = false;
   syncWho();
 }
 
-$('#aw-pick-main').addEventListener('click', pickMenu);
-$('#aw-pick-arrow').addEventListener('click', pickMenu);
+$('#aw-acct').addEventListener('click', acctMenu);
+$('#aw-model').addEventListener('click', modelMenu);
+$('#aw-member').addEventListener('click', memberMenu);
 $('#aw-conv').addEventListener('click', convMenu);
 $('#aw-single').addEventListener('change', async (e) => {
   const on = e.target.checked;

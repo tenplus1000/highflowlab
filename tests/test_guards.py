@@ -103,3 +103,9 @@ def test_every_switch_waits_while_the_agent_answers():
                  and re.search(r"\bleaveConv\(|\bagentWho = |\buseConv\(|\bagentSingle = ", body)
                  and not re.search(r"\bbusyNow\(|\bleaveUnsaved\(", body)]
     assert not unguarded, f"switches the agent or conversation without waiting for a reply: {unguarded}"
+
+
+def test_the_shared_checks_exist():
+    # the rule above only means something if the checks it asks for are there
+    for name in ("busyNow", "leaveUnsaved"):
+        assert re.search(rf"^(async )?function {name}\(", APP, re.M), f"{name} is called but not defined in app.js"

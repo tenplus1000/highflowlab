@@ -195,3 +195,20 @@ def test_answer_for_a_conversation_dropped_meanwhile_is_marked_dropped(tmp_path,
     out = agent.run("", "hi", "", "acct1", "", "haiku", c["id"], False)
     assert out["ok"] is False and out["dropped"] is True
     assert convs.listing() == []                  # not recreated
+
+
+def test_changing_the_model_of_a_conversation_in_the_room_re_adopts_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    monkeypatch.setenv("ROOMS_CLAUDE_HOMES", f"main={tmp_path}")
+    c = convs.create("acct1", "claude", "haiku", "在房裡")
+    c.update(session="sid-5", room={"id": "R1", "member": "在房裡"})
+    convs.save(c)
+    calls = []
+
+    class Done:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1:]) or Done())
+    assert convs.set_model(c["id"], "opus", str(tmp_path))["model"] == "opus"
+    assert calls == [["adopt", "sid-5", "--user", "--room", "R1", "--account", "main", "--model", "opus"]]
