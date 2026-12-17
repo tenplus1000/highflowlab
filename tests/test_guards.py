@@ -180,9 +180,10 @@ def test_commands_belong_to_their_install_conversation():
     assert run.count("runStillHere(bar)") >= 2, "check the conversation before running and before sending the result back"
     leave = app[app.index("function leaveConv() {"):]
     assert "setConv(null)" in leave[:leave.index("\n}\n")], "leaving goes through setConv (which ends the helper)"
-    end = app[app.index("function endInstall() {"):]
-    assert "retireRuns()" in end[:end.index("\n}\n")]
-    assert "endInstall()" in app[app.index("function setConv(v) {"):app.index("function endInstall() {")]
+    set_conv = app[app.index("function setConv(v) {"):]
+    set_conv = set_conv[:set_conv.index("\n}\n")]
+    assert "retireRuns()" in set_conv, "every change of conversation retires commands that are not its own"
+    assert "drafts.set(" in set_conv, "what was typed stays with the conversation it was typed for"
     serve = source(ROOT / "tools" / "serve.py")
     assert '.get("purpose") == "install"' in serve, "the server runs commands only for an install conversation"
 

@@ -2073,15 +2073,20 @@ async function setMemberModel(member, model) {
 
 // The one place a conversation the server sent back is taken in: the conversation going on, its line
 // in the list, a warning it carries, and (by default) the room's view of it (online or not).
-// The one place the conversation going on changes. Any conversation other than the install helper
-// ends the helper: its prepared request, and the commands it proposed, stay behind.
+// The one place the conversation going on changes. What is typed in the box belongs to the
+// conversation it was typed for: it stays with it, and comes back when that conversation does.
+// Any conversation other than the install helper ends the helper; commands proposed by any other
+// conversation than the one now going on are retired.
+const drafts = new Map();   // conversation id, or 'new' / 'install' before one exists → what was typed
+const draftKey = () => agentConv?.id || (installNext ? 'install' : 'new');
 function setConv(v) {
+  const box = $('#agent-msg');
+  const before = draftKey();
+  drafts.set(before, box.value);
   agentConv = v;
-  if (v?.purpose !== 'install') endInstall();
-}
-function endInstall() {
-  installNext = false;
-  if ($('#agent-msg').value.trim() === INSTALL_PROMPT.trim()) $('#agent-msg').value = '';
+  if (v?.purpose !== 'install') installNext = false;
+  const after = draftKey();
+  if (after !== before) box.value = drafts.get(after) || '';
   retireRuns();
 }
 
@@ -2972,9 +2977,10 @@ $('#stems-install').addEventListener('click', async () => {
   if (!acct) { say('err', '安裝助手要用你自己的 Claude 或 Codex 帳號，這裡還沒有可用的帳號（見 README 的 agent 設定）'); return; }
   agentWho = acct.key;
   installNext = true;                      // a conversation of its own: each step builds on the last one's result
+  drafts.set('new', $('#agent-msg').value);   // what was being typed for a new conversation stays with it
   say('it', '新對話：安裝本機分軌模型（原本的對話留在「之前的對話」）');
   syncWho();
-  $('#agent-msg').value = INSTALL_PROMPT;
+  $('#agent-msg').value = drafts.get('install') || INSTALL_PROMPT;   // the helper's draft as it was left
   $('#agent-msg').focus();
 });
 
