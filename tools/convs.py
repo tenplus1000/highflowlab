@@ -102,6 +102,17 @@ def set_model(cid: str, model: str, home: str) -> dict:
     return save(conv)
 
 
+def page_account(vendor: str, room_name: str, homes: dict) -> str:
+    """This page's key for the login the room tool calls room_name (matched by folder); "" if none."""
+    for key, folder in homes.items():
+        try:
+            if room_account(vendor, folder) == room_name:
+                return key
+        except RuntimeError:
+            continue
+    return ""
+
+
 def copy_session(conv: dict, old_home: str, new_home: str) -> None:
     """Make the conversation resumable from another login of the same vendor: Claude keeps it under
     <home>/projects/<folder>/<id>.jsonl, Codex under <home>/sessions/<y>/<m>/<d>/rollout-…<id>.jsonl."""

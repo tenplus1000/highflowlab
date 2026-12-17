@@ -1968,9 +1968,10 @@ function memberModel(member) {
   const acct = agentChoices.find((x) => !x.room && x.key === (member.conv ? member.conv.backend : info.account_key));
   const models = acct?.models || [];
   const id = info.model || '';
-  const text = id ? modelLabel(acct, id) : acct ? `${modelLabel(acct, '') || '預設'}` : '成員的模型';
-  if (!member.conv && !info.can_set_model) return { text, can: false, why: info.why_not_model || '房間工具還沒提供換這個成員模型的方法', models, id };
-  return { text, can: models.length > 0, why: '這個帳號沒有可選的模型', models, id };
+  const text = id ? (acct ? modelLabel(acct, id) : id) : '帳號預設';
+  if (!member.conv && !info.background) return { text: '在它自己的視窗裡選', can: false, why: `${member.label} 是自己開視窗的對話：在它的視窗裡換模型（/model）`, models, id };
+  if (!models.length) return { text, can: false, why: '這台電腦沒有它那個帳號的模型清單', models, id };
+  return { text, can: true, why: '', models, id };
 }
 const roomAccountOf = (conv) => conv.backend;
 
@@ -1983,7 +1984,7 @@ async function setMemberModel(member, model) {
     const out = await res.json();
     if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
     if (member.conv) agentConv = out;
-    say('it', `${member.label} 改用 ${model}`);
+    say('it', `${member.label} 改用 ${model}，下一輪開始用`);
     await loadAgents();
   } catch (err) {
     say('err', `沒有換成：${err.message || err}`);

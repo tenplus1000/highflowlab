@@ -231,3 +231,19 @@ def test_switching_login_copies_the_conversation(tmp_path, monkeypatch):
     (old / "sessions" / "2026" / "12" / "17" / "rollout-a-tid-9.jsonl").write_text("{}")
     convs.set_account(x["id"], "x2", str(old), str(new))
     assert (new / "sessions" / "2026" / "12" / "17" / "rollout-a-tid-9.jsonl").exists()
+
+
+def test_a_background_members_model_is_changed_with_room_model(monkeypatch):
+    import room_bridge
+    calls = []
+
+    class Done:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(room_bridge, "conf", lambda: {"room": "R1", "url": "", "user": "u"})
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd[1:]) or Done())
+    room_bridge.set_model("甲", "opus")
+    room_bridge.set_model("甲", "")
+    assert calls == [["model", "甲", "opus", "--user", "--room", "R1"], ["model", "甲", "default", "--user", "--room", "R1"]]

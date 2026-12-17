@@ -19,6 +19,7 @@
     POST /api/agent/convs/<id>/keep   → the conversation, now saved
     POST /api/agent/convs/<id>/drop   → {"ok"} (an unsaved one only)
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
+    POST /api/agent/room/model      {"name", "model"} → {"ok"}   (a background member's model, next turn on)
     GET  /api/agent/room?name=&since= → {"replies": [{seq, at, text}]}
     POST /api/log                   one line from the page → data/client-log.jsonl
     POST /api/songs/<id>/rename     {"title"} → {"id", "version"}                (file, beat, versions, log follow)
@@ -102,6 +103,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             here = room_bridge.room()
             if here.get("id"):   # only when the room answered: a room server that is down says nothing about members
                 convs.forget_rooms_left({m["name"] for m in here.get("members", [])})
+                conf = agent.settings()
+                for m in here.get("members", []):   # which of this page's accounts it runs on (for its models)
+                    vendor = m.get("kind") if m.get("kind") in ("claude", "codex") else ""
+                    m["account_key"] = convs.page_account(vendor, m.get("account", ""), conf[vendor]) if vendor else ""
             self.send_json(200, {"available": agent.available(), "backends": agent.backends(), "problems": agent.problems(), "room": here,
                                  "convs": convs.listing()})
             return
@@ -311,6 +316,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 taken = {m["name"] for m in here.get("members", [])}
                 self.send_json(200, convs.call_into_room(parts[3], here["id"], taken, home))
             except (ValueError, OSError, RuntimeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+        if parts == ["api", "agent", "room", "model"]:
+            try:
+                room_bridge.set_model(str(body.get("name") or ""), str(body.get("model") or ""))
+                self.send_json(200, {"ok": True})
+            except RuntimeError as error:
                 self.send_json(400, {"error": str(error)})
             return
         if parts == ["api", "agent", "room"]:

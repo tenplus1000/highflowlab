@@ -40,15 +40,29 @@ def _call(method: str, path: str, **params):
 
 
 def room() -> dict:
-    """{id, name, members: [{name, kind, online}]}, or {} when the room server is not there."""
+    """{id, name, members: [{name, kind, online, account, model, background}]}, or {} when the room server
+    is not there. account is the room tool's name for the login; model "" is that login's default;
+    background: the room runs it (its model can be changed from here), not a window someone opened."""
     c = conf()
     try:
         r = _call("GET", f"/api/rooms/{c['room']}")
     except (urllib.error.URLError, OSError, RuntimeError, ValueError):
         return {}
     return {"id": c["room"], "name": r.get("name", ""),
-            "members": [{"name": m["name"], "kind": m.get("kind", ""), "online": bool(m.get("online"))}
+            "members": [{"name": m["name"], "kind": m.get("kind", ""), "online": bool(m.get("online")),
+                         "account": m.get("account", ""), "model": m.get("model") or "",
+                         "background": bool(m.get("background"))}
                         for m in r.get("members", [])]}
+
+
+def set_model(name: str, model: str) -> None:
+    """Change a background member's model (next turn on); "" goes back to its login's default."""
+    import subprocess
+    from convs import ROOM_BIN
+    out = subprocess.run([str(ROOM_BIN), "model", name, model or "default", "--user", "--room", conf()["room"]],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        raise RuntimeError((out.stderr or out.stdout or "換不了模型").strip()[-300:])
 
 
 def send(name: str, text: str) -> int:
