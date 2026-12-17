@@ -102,6 +102,55 @@ def set_model(cid: str, model: str, home: str) -> dict:
     return save(conv)
 
 
+def copy_session(conv: dict, old_home: str, new_home: str) -> None:
+    """Make the conversation resumable from another login of the same vendor: Claude keeps it under
+    <home>/projects/<folder>/<id>.jsonl, Codex under <home>/sessions/<y>/<m>/<d>/rollout-…<id>.jsonl."""
+    old, new, sid = Path(old_home), Path(new_home), conv["session"]
+    if not sid or os.path.realpath(old) == os.path.realpath(new):
+        return
+    pattern = f"projects/*/{sid}.jsonl" if conv["vendor"] == "claude" else f"sessions/*/*/*/*{sid}.jsonl"
+    found = list(old.glob(pattern))
+    if not found and not list(new.glob(pattern)):
+        raise RuntimeError("這個對話的紀錄不在原本的帳號資料夾裡，換不了帳號")
+    for f in found:
+        dest = new / f.relative_to(old)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() and os.path.samefile(f, dest):
+            continue   # the two logins share the folder (a link): nothing to copy
+        shutil.copy2(f, dest)
+        extra = f.parent / sid                     # Claude keeps tool outputs beside it
+        if extra.is_dir():
+            shutil.copytree(extra, dest.parent / sid, dirs_exist_ok=True)
+
+
+def set_account(cid: str, backend: str, old_home: str, new_home: str) -> dict:
+    """Go on with the same conversation under another login of the same vendor; one in the room is
+    re-adopted with that account (the room refuses while it is answering)."""
+    conv = get(cid)
+    copy_session(conv, old_home, new_home)
+    if conv.get("room"):
+        out = subprocess.run([str(ROOM_BIN), "adopt", conv["session"], "--user", "--room", conv["room"]["id"],
+                              "--account", room_account(conv["vendor"], new_home),
+                              *(["--model", conv["model"]] if conv.get("model") else [])],
+                             capture_output=True, text=True, timeout=60)
+        if out.returncode:
+            raise RuntimeError((out.stderr or out.stdout or "換不了帳號").strip()[-300:])
+    conv["backend"] = backend
+    return save(conv)
+
+
+def leave_room(cid: str) -> dict:
+    """Take it out of the room (it is offline): it becomes a conversation of this page again."""
+    conv = get(cid)
+    if conv.get("room"):
+        out = subprocess.run([str(ROOM_BIN), "move", conv["room"]["member"], "none", "--session", conv["session"]],
+                             capture_output=True, text=True, timeout=30)
+        if out.returncode:
+            raise RuntimeError((out.stderr or out.stdout or "移不出房間").strip()[-300:])
+        conv["room"] = None
+    return save(conv)
+
+
 def keep(cid: str) -> dict:
     conv = get(cid)
     conv["kept"] = True

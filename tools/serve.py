@@ -14,6 +14,8 @@
     POST /api/agent/convs/<id>/room → the conversation, now a member of the room this page is linked to
     POST /api/agent/convs/<id>/rename {"name"} → the conversation
     POST /api/agent/convs/<id>/model  {"model"} → the conversation (one in the room is re-adopted)
+    POST /api/agent/convs/<id>/account {"backend"} → same vendor, same conversation, another login
+    POST /api/agent/convs/<id>/leave  → out of the room (offline ones)
     POST /api/agent/convs/<id>/keep   → the conversation, now saved
     POST /api/agent/convs/<id>/drop   → {"ok"} (an unsaved one only)
     POST /api/agent/room            {"name", "message", "song", "selection"} → {"seq"}   (to a room member)
@@ -266,10 +268,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                             str(body.get("history") or ""), body.get("keep") is True)
             self.send_json(200, out)
             return
-        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop", "model"):
+        if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop", "model", "account", "leave"):
             try:
                 if parts[4] == "rename":
                     self.send_json(200, convs.rename(parts[3], str(body.get("name") or "")))
+                    return
+                if parts[4] == "account":
+                    conv = convs.get(parts[3])
+                    conf = agent.settings()
+                    backend = str(body.get("backend") or "")
+                    if backend not in conf[conv["vendor"]]:
+                        raise ValueError("換帳號只能換同一家的帳號")
+
+                    def home_of(key):
+                        folder = conf[conv["vendor"]].get(key, "")
+                        return folder or str(Path.home() / (".claude" if conv["vendor"] == "claude" else ".codex"))
+                    self.send_json(200, convs.set_account(parts[3], backend, home_of(conv["backend"]), home_of(backend)))
+                    return
+                if parts[4] == "leave":
+                    self.send_json(200, convs.leave_room(parts[3]))
                     return
                 if parts[4] == "model":
                     conv = convs.get(parts[3])

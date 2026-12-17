@@ -212,3 +212,22 @@ def test_changing_the_model_of_a_conversation_in_the_room_re_adopts_it(tmp_path,
     monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1:]) or Done())
     assert convs.set_model(c["id"], "opus", str(tmp_path))["model"] == "opus"
     assert calls == [["adopt", "sid-5", "--user", "--room", "R1", "--account", "main", "--model", "opus"]]
+
+
+def test_switching_login_copies_the_conversation(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / "projects" / "-w").mkdir(parents=True)
+    (old / "projects" / "-w" / "sid-7.jsonl").write_text("{}")
+    c = convs.create("a1", "claude", "haiku", "換帳號")
+    c["session"] = "sid-7"
+    convs.save(c)
+    assert convs.set_account(c["id"], "a2", str(old), str(new))["backend"] == "a2"
+    assert (new / "projects" / "-w" / "sid-7.jsonl").exists()
+    x = convs.create("x1", "codex", "", "codex 換帳號")
+    x["session"] = "tid-9"
+    convs.save(x)
+    (old / "sessions" / "2026" / "12" / "17").mkdir(parents=True)
+    (old / "sessions" / "2026" / "12" / "17" / "rollout-a-tid-9.jsonl").write_text("{}")
+    convs.set_account(x["id"], "x2", str(old), str(new))
+    assert (new / "sessions" / "2026" / "12" / "17" / "rollout-a-tid-9.jsonl").exists()

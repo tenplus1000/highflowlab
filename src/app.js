@@ -1926,9 +1926,16 @@ function syncWho() {
 const unsaved = () => !!agentConv && agentConv.kept === false;
 const roomHere = () => (agentChoices.roomInfo?.id ? agentChoices.roomInfo : null);
 
+const vendorOf = (key) => agentChoices.find((x) => !x.room && x.key === key)?.vendor || '';
+const memberOnline = (name) => !!agentChoices.roomInfo?.members?.find((m) => m.name === name)?.online;
+
 function acctMenu() {
+  // online in the room, a conversation keeps its vendor: the other vendor's accounts are greyed
+  const locked = agentConv?.room && memberOnline(agentConv.room.member) ? vendorOf(agentConv.backend) : '';
   const items = agentChoices.filter((x) => !x.room && x.ok).map((c) => ({
-    text: c.label, meta: modelLabel(c, modelOf(c)) || '', on: c.key === agentWho,
+    text: c.label, on: c.key === (agentConv ? agentConv.backend : agentWho),
+    meta: locked && c.vendor !== locked ? '它在房間裡上線中：先下線才能換廠商' : modelLabel(c, modelOf(c)) || '',
+    disabled: !!locked && c.vendor !== locked,
     click: () => pickAccount(c, modelOf(c)) }));
   popMenu($('#aw-acct'), items);
 }
@@ -2018,11 +2025,35 @@ async function leaveUnsaved() {
 
 async function pickAccount(c, model) {
   if (busyNow()) return;
-  // a conversation stays with its account: another account starts a new conversation
   if (agentConv && agentConv.backend !== c.key) {
-    if (!(await leaveUnsaved())) return;
-    leaveConv();
-    say('it', `換成 ${c.label}，接下來是新的對話`);
+    if (vendorOf(agentConv.backend) === c.vendor) {
+      // same vendor: the same conversation goes on under the other login (in the room: re-adopted)
+      try {
+        const res = await fetch(`/api/agent/convs/${agentConv.id}/account`, { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backend: c.key }) });
+        const out = await res.json();
+        if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
+        agentConv = out;
+        say('it', `接下來用 ${c.label} 接著同一段對話`);
+      } catch (err) {
+        say('err', `沒有換成：${err.message || err}`);
+        return;
+      }
+    } else if (agentConv.room) {
+      // the other vendor cannot go on with it: online in the room it stays; offline it leaves the room
+      if (memberOnline(agentConv.room.member)) { say('err', '它在房間裡上線中：先讓它下線才能換廠商'); return; }
+      const pick = await choiceBox(`換到 ${c.label} 會把 @${agentConv.room.member} 移出房間，並開一段新對話（兩家的對話紀錄不相通）。`, [
+        { key: 'go', text: '換', primary: true }, { key: null, text: '取消' }]);
+      if (pick === null) return;
+      const res = await fetch(`/api/agent/convs/${agentConv.id}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!res.ok) { say('err', `移不出房間：${(await res.json()).error}`); return; }
+      leaveConv();
+      say('it', `移出房間了；換成 ${c.label}，接下來是新的對話`);
+    } else {
+      if (!(await leaveUnsaved())) return;
+      leaveConv();
+      say('it', `換成 ${c.label}，接下來是新的對話（兩家的對話紀錄不相通）`);
+    }
   }
   agentPrefs.models[c.key] = model;
   agentPrefs.account = c.key;
