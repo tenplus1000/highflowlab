@@ -1067,6 +1067,7 @@ async function takeFile(file, fresh = true) {
       song.beat = file.name;
       files.putBeat(file).then((ok) => {
         if (files.on && !ok) { toast('beat 沒存進歌的資料夾（伺服器沒接受）'); return; }
+        checkStems();
         if (ok && !bpm) detectBpm();   // no tempo in the name: listen for it
       });
     }
@@ -1077,7 +1078,7 @@ async function takeFile(file, fresh = true) {
     wave.setBuffer(buf);
     syncControls();
     changed();
-    if (!fresh) toast(`已載入上次的 beat：${file.name}`);
+    if (!fresh) { toast(`已載入上次的 beat：${file.name}`); checkStems(); }
   } catch (err) {
     toast(`這個檔案讀不了（${err.message || err}）`);
   }
@@ -1830,6 +1831,10 @@ let agentChoices = [];   // [{key, label, ok, vendor?, models?, default?, room?,
 let agentConvs = [];     // saved conversations, newest first
 let agentConv = null;    // the conversation being continued, or null
 let agentSingle = agentPrefs.single !== false;   // answer once and forget (the old way)
+// The install helper (local stems, see below) is always a conversation: it needs the earlier steps.
+let installNext = false;    // the next conversation to start is the install helper
+function installing() { return agentConv ? agentConv.purpose === 'install' : installNext; }
+function singleNow() { return agentSingle && !installing(); }
 let agentRoomAfter = false;    // "save and put in the room": do the second half after the first reply
 let agentKeepNext = false;     // "save" pressed before the first sentence: the conversation it starts is saved
 let agentLoose = [];     // single-shot exchanges shown since the last conversation started: carried over when saving
@@ -1967,8 +1972,8 @@ function syncWho() {
     : agentConv ? `對話：${agentConv.name}（點開換別的對話）` : '之前的對話';
   conv.disabled = !!c?.room && !agentConv;
   // single-shot toggle and the save button
-  $('#aw-single').checked = agentSingle;
-  $('#aw-single').disabled = !!c?.room || !!agentConv?.room;
+  $('#aw-single').checked = singleNow();
+  $('#aw-single').disabled = !!c?.room || !!agentConv?.room || installing();
   const saveMain = $('#aw-save-main');
   const saveArrow = $('#aw-save-arrow');
   const forRoom = !!c?.room || !!agentConv?.room;
@@ -2178,7 +2183,7 @@ async function pickRoom(c) {
 }
 
 function leaveConv() {
-  agentConv = null; agentRoomAfter = false; agentKeepNext = false; agentLoose = [];
+  agentConv = null; agentRoomAfter = false; agentKeepNext = false; agentLoose = []; installNext = false;
   delete agentPrefs.unsaved;
   saveAgentPrefs();
 }
@@ -2395,36 +2400,40 @@ async function sendAgent() {
   const choice = agentConv?.room ? { key: `room:${agentConv.room.member}`, label: agentConv.room.member, ok: true, room: true, online: true }
     : agentChoices.find((c) => c.key === agentWho);
   if (!choice?.ok) { say('err', '先選一個 agent'); return; }
-  const selection = selectionText(song, picked);
+  const install = installing();     // the install helper: no grid, it proposes commands
+  const selection = install ? '' : selectionText(song, picked);
   say('me', text + (selection ? `\n（附上選的 ${picked.size} 格）` : ''));
   $('#agent-msg').value = '';
   if (choice.room) { await sendToRoom(choice, text, selection); return; }
   const model = modelOf(choice);
-  const history = !agentSingle && !agentConv && agentLoose.length ? agentLoose.join('\n') : '';
+  const single = singleNow();
+  // single-shot writing turns carried into a conversation that starts now (not into the install helper)
+  const history = !single && !install && !agentConv && agentLoose.length ? agentLoose.join('\n') : '';
   agentBusy = true;
   agentDot.classList.add('busy');
   $('#agent-send').disabled = true;
-  const wait = say('wait', `${choice.label} 在看格子`);
+  const wait = say('wait', install ? `${choice.label} 在看結果` : `${choice.label} 在看格子`);
   const sentConv = agentConv?.id || '';
   // a pasted draft (several lines, or section headers) goes as lyrics; a short line is an instruction
-  const looksLikeDraft = text.split('\n').length >= 4 || /^(hook|verse|v\d|pre-?hook)/im.test(text);
+  const looksLikeDraft = !install && (text.split('\n').length >= 4 || /^(hook|verse|v\d|pre-?hook)/im.test(text));
   const started = performance.now();
   try {
     const res = await fetch('/api/agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ backend: choice.key, model, grid: gridText(song), selection,
+      body: JSON.stringify({ backend: choice.key, model, grid: install ? '' : gridText(song), selection,
+        ...(install ? { purpose: 'install' } : {}),
         message: looksLikeDraft ? '' : text, lyrics: looksLikeDraft ? text : '',
-        single: agentSingle, conv: agentConv?.id || '', history, keep: agentKeepNext }),
+        single, conv: agentConv?.id || '', history, keep: agentKeepNext }),
     });
     const out = await res.json();
     wait.remove();
     if (sentConv && agentConv?.id !== sentConv) return;   // the page moved on while it answered
     if (out.dropped) { say('err', out.error); leaveConv(); syncWho(); return; }   // dropped elsewhere meanwhile
-    if (out.conv && !agentSingle) {
+    if (out.conv && !single) {
       const fresh = !agentConv;
       takeConv(out.conv, { refresh: false });
-      agentLoose = [];
+      if (!install) agentLoose = [];
       agentKeepNext = false;
       if (fresh && out.conv.kept !== false) say('it', `存成對話「${out.conv.name}」`);
       if (out.conv.kept === false) agentPrefs.unsaved = out.conv.id;
@@ -2432,7 +2441,12 @@ async function sendAgent() {
       saveAgentPrefs();
       syncWho();
     }
-    if (!out.ok) { say('err', `沒有改：${out.error}`); return; }
+    if (!out.ok) { say('err', `${install ? '沒有回答' : '沒有改'}：${out.error}`); return; }
+    if (install) {
+      sayReply(out.result.reply || '（沒有回答）');
+      if (agentWin.hidden) agentDot.classList.add('unread');
+      return;
+    }
     remember('agent', { who: choice.key, message: text });
     const r = applyAgent(song, out.result);
     song = r.song;
@@ -2440,7 +2454,7 @@ async function sendAgent() {
     changed();
     const secs = Math.round((performance.now() - started) / 1000);
     say('it', `${out.result.reply || '改好了'}\n（${choice.label} · ${modelLabel(choice, model) || '預設'}，改了 ${r.bars} 小節，${secs} 秒；不要的話按 Ctrl+Z）`);
-    if (agentSingle) agentLoose.push(`使用者：${text}`, `助手：${out.result.reply || '（改了格子）'}`);
+    if (single) agentLoose.push(`使用者：${text}`, `助手：${out.result.reply || '（改了格子）'}`);
     if (agentRoomAfter && agentConv && !agentConv.room) { agentRoomAfter = false; await callIntoRoom(); }
     if (agentWin.hidden) agentDot.classList.add('unread');
   } catch (err) {
@@ -2819,8 +2833,204 @@ function syncAudioNames() {
   $('#bpm-detect').title = `從${kind}的聲音偵測 BPM`;
 }
 
+// ---------- stems: a song split into beat and vocals (cloud by default; a local model if installed) ----------
+// state: none → working → ready | failed. Open plays the two stems, closed the original; switching
+// while playing carries on from the same moment. The server keeps the stems by the audio's content.
+let stems = { state: 'none', open: false };
+let stemsFor = '';          // the song id the stems state belongs to
+let stemsPoll = null;
+
+function syncStems() {
+  if (stemsFor !== (files.id || '')) {   // another song now: what was split belongs to the last one
+    stems = { state: 'none', open: false };
+    transport.stems = null;
+    if (transport.useStems) transport.setUseStems(false);
+  }
+  const isSong = audioKind(song.status).key === 'song' && !!transport.buffer && files.on;
+  const b = $('#stems-btn');
+  b.hidden = !isSong;
+  b.textContent = stems.state === 'working' ? '分軌中…' : stems.open ? '收回' : '分軌';
+  b.classList.toggle('on', stems.open);
+  b.classList.toggle('working', stems.state === 'working');
+  b.title = stems.open ? '收回：播原本的歌曲' : stems.state === 'ready' ? '展開 beat 和人聲兩軌' : '把歌曲拆成 beat 和人聲兩軌，各自調音量';
+  $('#stems').hidden = !(isSong && stems.open);
+  const failed = isSong && stems.state === 'failed';
+  $('#stems-fail').hidden = !failed;
+  if (failed) {
+    $('#stems-fail span').textContent = stems.reason === 'input' ? `這個音檔沒辦法分軌：${stems.error}`
+      : stems.reason === 'local' ? '本機分軌沒有成功，請稍後再試。' : '雲端分軌目前無法使用，請稍後再試。';
+    $('#stems-install').hidden = stems.reason === 'input';
+    $('#stems-install').textContent = stems.local ? '讓 AI 幫我檢查本機分軌模型' : '讓 AI 幫我安裝本機分軌模型';
+    $('#stems-fail').title = stems.error || '';
+  }
+}
+
+// The song or its audio changed: forget what was split for the last one, ask the server about this one.
+async function checkStems() {
+  clearTimeout(stemsPoll);
+  transport.stems = null;
+  if (transport.useStems) transport.setUseStems(false);
+  stems = { state: 'none', open: false };
+  stemsFor = files.id || '';
+  syncStems();
+  if (!stemsFor || !transport.buffer) return;
+  await followStems(await stemsCall('GET'));
+}
+
+async function stemsCall(method) {
+  try {
+    const r = await fetch(`/api/stems/${encodeURIComponent(stemsFor)}`, { method });
+    return r.ok ? await r.json() : { state: 'none' };
+  } catch {
+    return { state: 'none' };
+  }
+}
+
+async function followStems(out) {
+  const asked = stemsFor;
+  if (asked !== files.id) return;
+  if (out.state === 'ready') {
+    try {
+      const [beat, vocals] = await Promise.all(['beat', 'vocals'].map(async (w) =>
+        transport.decodeOnly(await (await fetch(`/api/stems/${encodeURIComponent(asked)}/${w}`)).arrayBuffer())));
+      if (asked !== files.id) return;
+      transport.stems = { beat, vocals };
+      const opening = stems.state === 'working';   // just split because the writer asked: show it
+      stems = { state: 'ready', open: opening };
+      if (opening) transport.setUseStems(true);
+    } catch (err) {
+      stems = { state: 'failed', reason: 'input', error: `分好的兩軌讀不了（${err.message || err}）` };
+    }
+  } else if (out.state === 'working') {
+    stems = { ...stems, state: 'working' };
+    stemsPoll = setTimeout(async () => followStems(await stemsCall('GET')), 2000);
+  } else if (out.state === 'failed') {
+    stems = { state: 'failed', open: false, reason: out.reason, error: out.error, local: out.local };
+  } else {
+    stems = { state: 'none', open: false };
+  }
+  syncStems();
+}
+
+$('#stems-btn').addEventListener('click', async () => {
+  if (stems.state === 'working') return;
+  if (stems.state === 'ready') {
+    stems.open = !stems.open;
+    transport.setUseStems(stems.open);
+    syncStems();
+    return;
+  }
+  stems = { state: 'working', open: false };
+  syncStems();
+  await followStems(await stemsCall('POST'));
+});
+for (const [id, which] of [['#stem-beat', 'beat'], ['#stem-vocal', 'vocals']]) {
+  $(id).addEventListener('input', (e) => transport.setStemLevel(which, Number(e.target.value)));
+}
+
+// ---------- install helper: a new agent conversation with a prepared prompt, sent by the person ----------
+const INSTALL_PROMPT = `我想在這台電腦裝本機的分軌模型，給寫歌器把歌曲拆成 beat 和人聲兩軌用。
+
+請你一步一步帶我做：
+1. 先查這台電腦的作業系統、顯示卡和 Python 環境。
+2. 依查到的結果，選最適合的安裝方式。
+3. 安裝分軌工具和人聲模型，裝完拿一段 30 秒的音檔測一次，確認拆得出 beat 和人聲兩個檔。
+4. 最後告訴我裝好了、寫歌器會怎麼用到它。
+
+要執行的指令一次給一個；會改動電腦的（安裝、下載）先說明會做什麼、大概多大。`;
+
+
+$('#stems-install').addEventListener('click', async () => {
+  const pick = await choiceBox('會打開 AI 對話，並放好一段請 AI 帶你安裝本機分軌模型的說明。\n說明不會自動送出：你看過、按「送出」才開始。AI 要執行的每一行指令，也都要你按「執行」才會跑。', [
+    { key: 'go', text: '打開', primary: true }, { key: null, text: '取消' }]);
+  if (pick !== 'go') return;
+  openAgent();
+  if (agentConv) {
+    if (!(await leaveUnsaved())) return;
+    leaveConv();
+  }
+  installNext = true;                      // a conversation of its own: each step builds on the last one's result
+  say('it', '新對話：安裝本機分軌模型（原本的對話留在「之前的對話」）');
+  syncWho();
+  $('#agent-msg').value = INSTALL_PROMPT;
+  $('#agent-msg').focus();
+});
+
+// In the install conversation, ```run blocks in a reply become a command with a 執行 button.
+function sayReply(text) {
+  if (!text.includes('```run')) return say('it', text);
+  const el = say('it', '');
+  for (const [k, part] of text.split(/```run[^\n]*\n?([\s\S]*?)```/).entries()) {
+    if (k % 2 === 0) { if (part.trim()) el.append(part.trim()); continue; }
+    const cmd = document.createElement('div');
+    cmd.className = 'run-cmd';
+    cmd.textContent = part.trim();
+    const bar = document.createElement('div');
+    bar.className = 'run-bar';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn small primary';
+    go.textContent = '執行';
+    const state = document.createElement('span');
+    state.className = 'run-state';
+    state.textContent = '看過再按：會在這台電腦上執行';
+    go.addEventListener('click', () => runCommand(part.trim(), bar, state, el));
+    bar.append(go, state);
+    el.append(cmd, bar);
+  }
+  agentLog.scrollTop = agentLog.scrollHeight;
+  keepAgentOnScreen();
+  return el;
+}
+
+const RUN_HEADERS = { 'Content-Type': 'application/json', 'X-HFL-Run': '1' };
+async function runCommand(cmd, bar, state, el) {
+  if (busyNow()) { toast('等目前這一步做完'); return; }
+  bar.querySelector('button').remove();
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.className = 'btn small ghost';
+  stop.textContent = '停止';
+  bar.prepend(stop);
+  const out = document.createElement('div');
+  out.className = 'run-out';
+  el.append(out);
+  agentBusy = true;
+  agentDot.classList.add('busy');
+  $('#agent-send').disabled = true;
+  let run;
+  try {
+    const r = await fetch('/api/agent/run', { method: 'POST', headers: RUN_HEADERS, body: JSON.stringify({ cmd }) });
+    run = await r.json();
+    if (!r.ok) throw new Error(run.error || r.status);
+    stop.addEventListener('click', () => fetch(`/api/agent/run/${run.id}/stop`, { method: 'POST', headers: RUN_HEADERS, body: '{}' }));
+    while (!run.done) {
+      state.textContent = `執行中…（${run.seconds} 秒）`;
+      out.textContent = run.out.slice(-4000) || '…';
+      out.scrollTop = out.scrollHeight;
+      await new Promise((ok) => setTimeout(ok, 1000));
+      run = await (await fetch(`/api/agent/run/${run.id}`)).json();
+    }
+  } catch (err) {
+    run = { out: `沒有執行：${err.message || err}`, code: null };
+  } finally {
+    agentBusy = false;
+    agentDot.classList.remove('busy');
+    $('#agent-send').disabled = false;
+  }
+  stop.remove();
+  out.textContent = run.out.slice(-4000) || '（沒有輸出）';
+  state.textContent = run.code === null ? '沒有執行' : `結束碼 ${run.code} · 結果傳給 AI`;
+  agentLog.scrollTop = agentLog.scrollHeight;
+  // the result goes back to the agent at once: it decides the next step
+  const tail = run.out.length > 6000 ? `…（前面省略）\n${run.out.slice(-6000)}` : run.out;
+  $('#agent-msg').value = `指令：${cmd}\n${run.code === null ? '沒有執行' : `結束碼 ${run.code}`}\n輸出：\n\`\`\`\n${tail || '（沒有輸出）'}\n\`\`\``;
+  await sendAgent();
+}
+
 function syncStatus() {
   syncAudioNames();
+  syncStems();
   syncOwner();
   const st = STATUSES.find((x) => x.key === song.status);
   const b = $('#status');

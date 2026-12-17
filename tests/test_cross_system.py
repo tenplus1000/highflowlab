@@ -178,3 +178,32 @@ def test_link_or_copy_copies_where_links_are_not_allowed(tmp_path, monkeypatch):
     codex_run._link_or_copy(src_dir, tmp_path / "copied")
     assert (tmp_path / "copy.json").read_text() == "x" and not (tmp_path / "copy.json").is_symlink()
     assert (tmp_path / "copied" / "a" / "t.jsonl").exists()
+
+
+def test_install_helper_commands_run_in_each_systems_shell(monkeypatch):
+    import runner
+    seen = {}
+
+    class Fake:
+        pid = 1
+        stdout = iter(["ok\n"])
+        def wait(self, timeout=None):
+            return 0
+        def terminate(self):
+            seen["terminated"] = True
+
+    def popen(cmd, **kw):
+        seen.update(cmd=cmd, kw=kw)
+        return Fake()
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
+    for system, first in (("nt", "powershell"), ("posix", None)):
+        monkeypatch.setattr(runner.os, "name", system)
+        runner._runs.clear()
+        out = runner.start("echo hi")
+        assert seen["cmd"] == runner.shell("echo hi") and seen["cmd"][-1] == "echo hi"
+        if first:
+            assert seen["cmd"][0] == first and seen["kw"]["start_new_session"] is False
+        else:
+            assert seen["cmd"][0].endswith(("bash", "sh")) and seen["kw"]["start_new_session"] is True
+        runner.stop(out["id"])            # stopping works the system's way (or the run is already done)
+    runner._runs.clear()

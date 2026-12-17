@@ -190,6 +190,42 @@ def prompt(grid_text: str, message: str, lyrics: str, selection: str = "") -> st
     return "".join(parts)
 
 
+INSTALL_GUIDE = """我在 highflowlab（寫歌器）裡，幫使用者在他這台電腦裝本機的分軌模型：把歌曲拆成 beat 和人聲兩軌。
+
+我自己不能執行任何東西。要在他電腦上跑的指令，我寫在回覆裡、放進 ```run 開頭的區塊（一個區塊一個指令，一次只給一個）；
+他看過按「執行」，寫歌器在他電腦上執行，結果自動傳回給我，我再決定下一步。他沒按就不會執行。
+
+寫歌器怎麼找本機模型（照這個裝，裝好寫歌器就會自己用到）：
+- 獨立的 Python 環境在：{home}（python -m venv 建立；不動系統的 Python）
+- 裝進這個環境的套件：audio-separator（照顯示卡選：NVIDIA 用 audio-separator[gpu]，其他用 audio-separator[cpu]；Apple 晶片用 [cpu] 也會用到 MPS）
+- 寫歌器呼叫的程式：{program}
+- 模型：{model}，放在 {models}（用 --model_file_dir 指定；第一次跑會自己下載，約 900MB）
+- 寫歌器這樣呼叫：{program} <音檔> --model_filename {model} --model_file_dir {models} --output_dir <資料夾> --output_format WAV
+  產出檔名含 (Vocals) 和 (Instrumental) 的兩個 WAV。
+
+這台電腦：{system}；寫歌器用的 shell：{shell}。現在{installed}。
+
+做法：
+1. 先只讀資訊（作業系統、顯示卡、Python 版本、磁碟空間），不改任何東西。
+2. 會改動電腦的指令（建環境、安裝、下載）先說明會做什麼、大概多大、要多久，再給指令。
+3. 裝好後用上面那行呼叫方式拿一段音檔實測（可以先用 ffmpeg 產生或截一段 30 秒的），確認兩個 WAV 都出來。
+4. 出錯就讀結果找原因，換做法；不要叫他自己去查。
+5. 全部好了，告訴他：回到寫歌器按「分軌」，雲端不能用時就會改用這台電腦的模型。
+
+回覆用繁體中文，簡短。只用 reply 欄位說話；bars、markers、rests 一律給空陣列。"""
+
+
+def install_prompt(message: str) -> str:
+    import platform
+    import runner
+    import stems
+    info = stems.setup()
+    text = INSTALL_GUIDE.format(home=info["home"], program=info["program"], model=info["model"], models=info["models"],
+                                system=f"{platform.system()} {platform.release()} {platform.machine()}",
+                                shell=runner.shell("…")[0], installed="已經裝好了（可以直接實測）" if info["installed"] else "還沒裝")
+    return text + "\n\n## 使用者說\n" + message.strip()
+
+
 def log(row: dict) -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open("a", encoding="utf-8") as handle:
@@ -252,7 +288,8 @@ def _codex(text: str, home: str, model: str, timeout: float, thread: str = "", p
 
 
 def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", selection: str = "",
-        model: str = "", conv: str = "", single: bool = True, history: str = "", keep: bool = False) -> dict:
+        model: str = "", conv: str = "", single: bool = True, history: str = "", keep: bool = False,
+        purpose: str = "") -> dict:
     """One agent turn. single: answer once and forget (the old way). Otherwise the turn belongs to a
     conversation: `conv` continues one, no `conv` starts one (named from the message).
     history: earlier single-shot exchanges to carry into a conversation that starts now.
@@ -272,6 +309,7 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
         if current.get("room"):
             return {"ok": False, "error": f"這個對話已經在房間裡（{current['room']['member']}），從房間成員跟它講"}
         backend = current["backend"]
+        purpose = current.get("purpose") or purpose
     info = rows.get(backend)
     if not info or not info["ok"]:
         return {"ok": False, "error": f"{label(backend)} 沒有設定好（找不到登入檔或指令）"}
@@ -282,11 +320,15 @@ def run(grid_text: str, message: str, lyrics: str = "", backend: str = "codex", 
     row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "backend": backend, "model": model or "default",
            "message": message, "lyrics_chars": len(lyrics), "grid_chars": len(grid_text), "selection": selection,
            "single": single, "conv": conv}
-    text = prompt(grid_text, message, lyrics, selection)
+    # install: the helper that sets up local stems (no grid; it proposes commands the person runs)
+    text = install_prompt(message) if purpose == "install" else prompt(grid_text, message, lyrics, selection)
     if history.strip() and not conv:
         text = "## 先前的對話（照這個脈絡接著聊）\n" + history.strip() + "\n\n" + text
     if not single and not current:
-        current = convs.create(backend, info["vendor"], model, convs.name_from(message or lyrics), kept=keep)
+        current = convs.create(backend, info["vendor"], model,
+                               "安裝本機分軌" if purpose == "install" else convs.name_from(message or lyrics), kept=keep)
+        if purpose:
+            current = convs.save({**current, "purpose": purpose})   # reopened later, it is still the install helper
         row["conv"] = current["id"]
     name = "Claude" if is_claude else "Codex"
     home = conf["claude" if is_claude else "codex"][backend]

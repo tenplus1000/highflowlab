@@ -75,6 +75,15 @@
       <div class="mix-row">
         <button type="button" id="beat-on" class="toggle on">音檔</button>
         <input type="range" id="beat-vol" min="0" max="1" step="0.01" value="0.9" aria-label="音檔音量">
+        <button type="button" class="btn small ghost stems-btn" id="stems-btn" hidden title="把歌曲拆成 beat 和人聲兩軌，各自調音量">分軌</button>
+      </div>
+      <div class="stems" id="stems" hidden>
+        <div class="mix-row stem-row"><span class="stem-name">Beat</span><input type="range" id="stem-beat" min="0" max="1" step="0.01" value="0.9" aria-label="beat 音量"></div>
+        <div class="mix-row stem-row"><span class="stem-name">人聲</span><input type="range" id="stem-vocal" min="0" max="1" step="0.01" value="0.9" aria-label="人聲音量"></div>
+      </div>
+      <div class="stems-fail" id="stems-fail" hidden>
+        <span>雲端分軌目前無法使用，請稍後再試。</span>
+        <button type="button" class="link-btn" id="stems-install">讓 AI 幫我安裝本機分軌模型</button>
       </div>
       <div class="mix-row">
         <label class="follow-box" title="播放時畫面跟著正在播的那一行捲；不勾就不捲，可以看別的地方"><input type="checkbox" class="follow-on" checked> 播放時自動捲動</label>

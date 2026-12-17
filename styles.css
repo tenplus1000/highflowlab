@@ -1301,3 +1301,19 @@ body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
   content: '›'; position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
   color: rgba(255, 210, 122, 0.9); font-size: 14px; pointer-events: none;
 }
+
+/* stems: a song split into beat and vocals, each with its own level */
+.stems-btn { flex: none; padding: 2px 10px; }
+.stems-btn.on { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent), transparent 50%); }
+.stems-btn.working { color: var(--muted); }
+.stems { grid-column: 2; display: grid; gap: 4px; margin: -2px 0 0 14px; padding-left: 10px; border-left: 2px solid color-mix(in oklab, var(--accent), transparent 70%); }
+.stems[hidden], .stems-fail[hidden] { display: none; }
+.stem-name { font-size: 13px; color: var(--muted); min-width: 4em; }
+.stems-fail { grid-column: 2; display: grid; gap: 2px; margin-top: 4px; font-size: 12px; color: #ffb4b4; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--muted); font: 12px var(--font); text-decoration: underline; cursor: pointer; justify-self: start; }
+.link-btn:hover { color: var(--accent); }
+/* a command the install helper wants to run: shown, and run only when the person presses it */
+.msg .run-cmd { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); font: 12px var(--mono); white-space: pre-wrap; }
+.msg .run-bar { display: flex; gap: 8px; align-items: center; }
+.msg .run-out { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); font: 12px var(--mono); color: var(--muted); white-space: pre-wrap; }
+.msg .run-state { font-size: 12px; color: var(--muted); }

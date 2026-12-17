@@ -1,4 +1,5 @@
-// Playback: the beat track and a metronome on one Web Audio clock.
+// Playback: the beat track and a metronome on one Web Audio clock. A song split into stems plays
+// its beat and vocals instead of the original (each with its own level), from the same position.
 
 import { beatStart, secPerBeat, songEnd, BEATS_PER_BAR } from './model.js';
 
@@ -9,7 +10,6 @@ export class Transport {
   constructor() {
     this.ctx = null;
     this.buffer = null;
-    this.source = null;
     this.timer = null;
     this.playing = false;
     this.metronome = true;
@@ -18,6 +18,11 @@ export class Transport {
     this.beatGain = null;
     this.clickLevel = 0.6;
     this.beatLevel = 0.9;
+    this.stems = null;          // {beat, vocals} AudioBuffers, once split
+    this.useStems = false;      // open: play the stems; closed: the original
+    this.stemLevels = { beat: 0.9, vocals: 0.9 };
+    this.stemGains = {};
+    this.sources = [];
   }
 
   ensure() {
@@ -27,6 +32,11 @@ export class Transport {
       this.beatGain = this.ctx.createGain();
       this.clickGain.connect(this.ctx.destination);
       this.beatGain.connect(this.ctx.destination);
+      for (const k of ['beat', 'vocals']) {
+        this.stemGains[k] = this.ctx.createGain();
+        this.stemGains[k].gain.value = this.stemLevels[k];
+        this.stemGains[k].connect(this.beatGain);   // the song's own level still applies over both
+      }
       this.setLevels(this.clickLevel, this.beatLevel);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -38,6 +48,21 @@ export class Transport {
     this.beatLevel = beat;
     if (this.clickGain) this.clickGain.gain.value = click;
     if (this.beatGain) this.beatGain.gain.value = beat;
+  }
+
+  setStemLevel(which, level) {
+    this.stemLevels[which] = level;
+    if (this.stemGains[which]) this.stemGains[which].gain.value = level;
+  }
+
+  // Switch between the original and the stems; while playing, carry on from where it is.
+  setUseStems(on) {
+    this.useStems = on;
+    if (this.playing) this.play(this.song, this.from + (this.ctx.currentTime - this.startAt));
+  }
+
+  async decodeOnly(arrayBuffer) {
+    return this.ensure().decodeAudioData(arrayBuffer);
   }
 
   async decode(arrayBuffer) {
@@ -59,12 +84,16 @@ export class Transport {
     this.startAt = ctx.currentTime + 0.06;
     this.playing = true;
 
-    if (this.useBeat && this.buffer && this.from < this.buffer.duration) {
+    const tracks = this.useStems && this.stems
+      ? [[this.stems.beat, this.stemGains.beat], [this.stems.vocals, this.stemGains.vocals]]
+      : [[this.buffer, this.beatGain]];
+    for (const [buffer, out] of tracks) {
+      if (!this.useBeat || !buffer || this.from >= buffer.duration) continue;
       const src = ctx.createBufferSource();
-      src.buffer = this.buffer;
-      src.connect(this.beatGain);
+      src.buffer = buffer;
+      src.connect(out);
       src.start(this.startAt, this.from);
-      this.source = src;
+      this.sources.push(src);
     }
 
     const spb = secPerBeat(song);
@@ -120,11 +149,11 @@ export class Transport {
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.source) {
-      try { this.source.stop(); } catch { /* already stopped */ }
-      this.source.disconnect();
+    for (const src of this.sources) {
+      try { src.stop(); } catch { /* already stopped */ }
+      src.disconnect();
     }
-    this.source = null;
+    this.sources = [];
     this.playing = false;
   }
 }

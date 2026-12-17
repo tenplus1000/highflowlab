@@ -116,6 +116,28 @@ install places (`~/.local/bin`, Homebrew, npm and bun global folders).
 - **Python virtual env** (YouTube import, tempo detection, rhyme baseline): `.venv/bin/...` on
   Linux/macOS, `.venv\Scripts\...exe` on Windows; the server and the import look in the right one.
 
+## Stems: beat and vocals
+
+A song marked demo or later (the audio is shown as 歌曲) gets a 分軌 button beside its volume:
+pressed once, the audio is split into two stems, beat and vocals, each with its own level. Open
+plays the stems, closed plays the original; switching while playing carries on from the same
+moment. The stems are kept beside the songs (`<songs>/stems/<sha256 of the audio>/`), so the same
+audio is split once whatever the song is called.
+
+- **Where it is split**: a cloud service by default, Phonon's vocal/instrumental separation
+  (`HFL_STEMS_URL`; empty turns the cloud off). Only the audio of the song you pressed 分軌 on is
+  uploaded; WAV and MP3 go as they are, other formats are turned into WAV first (needs `ffmpeg`).
+  The service takes up to 10 minutes of audio.
+- **A local model**: `audio-separator` with the Mel-Band RoFormer vocals model, in its own Python
+  environment under `HFL_STEMS_HOME` (`~/.highflowlab/stems`). When the cloud cannot finish and
+  a local model is installed, it splits the song instead; `HFL_STEMS_PREFER=local` uses it first.
+- **Installing it**: when the cloud cannot finish, the page offers 讓 AI 幫我安裝本機分軌模型. It
+  opens a new agent conversation (with the account picked in the agent window) holding a prepared
+  request, which you read and send yourself. The agent has no tools: each command it wants is shown
+  with a 執行 button and runs on this computer only when you press it (from this computer's own
+  page: requests from other sites, or through another host name, are refused); the output goes back
+  to the agent, which gives the next step.
+
 ## Import a song from YouTube
 
 Audio and subtitles become a new song file you can play as karaoke and then fix by hand:

@@ -2,6 +2,12 @@
     GET  /api/songs                 → {"songs": [{id, title, bpm, beat, changed}]}
     GET  /api/people                → {"people": [{id, name, links, rules}]}   (owners and singers, tools/people.py)
     POST /api/people                {"person"} → the stored person (no id or an unknown one creates)
+    GET  /api/stems/<id>            → {state: none|working|ready|failed, ...}   (tools/stems.py)
+    POST /api/stems/<id>            → start splitting the song's audio into beat and vocals
+    GET  /api/stems/<id>/<beat|vocals> → the stem (WAV)
+    POST /api/agent/run             {"cmd"} → a command the install helper asked for, run here when the
+                                    person pressed 執行 (this computer's page only; tools/runner.py)
+    GET  /api/agent/run/<run id>    → {out, done, code};  POST …/<run id>/stop
     POST /api/songs                 {"title", "song"} → {"id", "version"}   (a new file, never over one)
     GET  /api/songs/<id>            → {"song", "version"}
     GET  /api/songs/<id>?v          → {"version"}                              (cheap check for changes)
@@ -44,6 +50,8 @@ import accounts  # noqa: E402
 import agent  # noqa: E402
 import convs
 import people  # noqa: E402
+import runner  # noqa: E402
+import stems  # noqa: E402
 import room_bridge  # noqa: E402
 import songs  # noqa: E402
 
@@ -167,6 +175,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if len(parts) == 3 and parts[:2] == ["api", "beats"]:
             self.send_beat(parts[2])
             return
+        if len(parts) == 3 and parts[:2] == ["api", "stems"]:
+            try:
+                self.send_json(200, stems.status(parts[2]))
+            except ValueError as error:
+                self.send_json(404, {"error": str(error)})
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "stems"] and parts[3] in ("beat", "vocals"):
+            self.send_stem(parts[2], parts[3])
+            return
+        if len(parts) == 4 and parts[:3] == ["api", "agent", "run"]:
+            try:
+                self.send_json(200, runner.view(parts[3]))
+            except ValueError as error:
+                self.send_json(404, {"error": str(error)})
+            return
         if len(parts) == 4 and parts[:2] == ["api", "beats"] and parts[3] == "bpm":
             self.send_json(200, find_bpm(parts[2]))
             return
@@ -206,7 +229,42 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             while chunk := handle.read(1 << 20):
                 self.wfile.write(chunk)
 
+    def send_stem(self, song_id, which):
+        try:
+            d = stems.status(song_id)
+        except ValueError:
+            d = {}
+        if d.get("state") != "ready":
+            self.send_json(404, {"error": "還沒有分軌"})
+            return
+        path = stems.files(d["digest"])[which]
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.end_headers()
+        with path.open("rb") as handle:
+            while chunk := handle.read(1 << 20):
+                self.wfile.write(chunk)
+
+    def same_origin(self) -> bool:
+        """A request that changes something must come from this page: a page on another site can make
+        the browser send one here, but it cannot make the Origin header say this server."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True   # not sent by a browser page (a script, curl): nothing to forge
+        return urlsplit(origin).netloc == self.headers.get("Host", "")
+
+    def local_page(self) -> bool:
+        """Running commands: only this computer's own page (not through a proxy or another name), and
+        only with the header the page sets, which a page elsewhere cannot add without asking first."""
+        host = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        return (self.same_origin() and host in ("127.0.0.1", "localhost", "::1")
+                and self.headers.get("X-HFL-Run") == "1")
+
     def do_PUT(self):
+        if not self.same_origin():
+            self.send_json(403, {"error": "不是這個頁面送來的"})
+            return
         parts, query = self.route()
         try:
             if len(parts) == 3 and parts[:2] == ["api", "songs"]:
@@ -232,7 +290,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        if not self.same_origin():
+            self.send_json(403, {"error": "不是這個頁面送來的"})
+            return
         parts, query = self.route()
+        if len(parts) == 3 and parts[:2] == ["api", "stems"]:
+            try:
+                self.send_json(200, stems.start(parts[2]))
+            except ValueError as error:
+                self.send_json(404, {"error": str(error)})
+            return
         if parts == ["api", "bundle"]:
             length = int(self.headers.get("Content-Length") or 0)
             if length > 1_500_000_000:
@@ -299,7 +366,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             out = agent.run(str(body.get("grid", "")), str(body.get("message", "")), str(body.get("lyrics", "")),
                             str(body.get("backend") or "codex"), str(body.get("selection", "")),
                             str(body.get("model") or ""), str(body.get("conv") or ""), body.get("single", True) is not False,
-                            str(body.get("history") or ""), body.get("keep") is True)
+                            str(body.get("history") or ""), body.get("keep") is True,
+                            "install" if body.get("purpose") == "install" else "")
             self.send_json(200, out)
             return
         if len(parts) == 5 and parts[:3] == ["api", "agent", "convs"] and parts[4] in ("room", "rename", "keep", "drop", "model", "account", "leave"):
@@ -354,6 +422,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 taken = {m["name"] for m in here.get("members", [])}
                 self.send_json(200, convs.call_into_room(parts[3], here["id"], taken, home))
             except (ValueError, OSError, RuntimeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+        if parts == ["api", "agent", "run"] or (len(parts) == 5 and parts[:3] == ["api", "agent", "run"] and parts[4] == "stop"):
+            if not self.local_page():
+                self.send_json(403, {"error": "只有這台電腦上的寫歌器頁面能執行指令"})
+                return
+            try:
+                self.send_json(200, runner.stop(parts[3]) if len(parts) == 5 else runner.start(str(body.get("cmd") or "")))
+            except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             return
         if parts == ["api", "people"]:
