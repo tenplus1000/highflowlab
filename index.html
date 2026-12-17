@@ -16,6 +16,7 @@
 <div id="mini" class="mini" aria-label="播放中">
   <button type="button" class="mini-stop" id="mini-stop" aria-label="停止（空白鍵）"><span></span></button>
   <span id="mini-pos" class="mini-pos"></span>
+  <label class="follow-box" title="播放時畫面跟著正在播的那一行捲；不勾就不捲，可以看別的地方"><input type="checkbox" class="follow-on" checked> 自動捲動</label>
   <div id="mini-tags" class="mini-tags"></div>
 </div>
 
@@ -73,6 +74,9 @@
       <div class="mix-row">
         <button type="button" id="beat-on" class="toggle on">Beat</button>
         <input type="range" id="beat-vol" min="0" max="1" step="0.01" value="0.9" aria-label="Beat 音量">
+      </div>
+      <div class="mix-row">
+        <label class="follow-box" title="播放時畫面跟著正在播的那一行捲；不勾就不捲，可以看別的地方"><input type="checkbox" class="follow-on" checked> 播放時自動捲動</label>
       </div>
     </div>
   </div>

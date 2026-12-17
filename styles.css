@@ -924,6 +924,9 @@ body.playing .mini { transform: none; }
 }
 .mini-stop span { width: 9px; height: 9px; border-radius: 2px; background: #2a1d05; }
 .mini-pos { flex: none; font-family: var(--mono); font-size: 12px; color: var(--playhead); min-width: 110px; }
+.follow-box { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.follow-box input { accent-color: var(--accent); margin: 0; }
+.mini .follow-box { color: var(--text); }
 .mini-tags { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .mini-tags::-webkit-scrollbar { display: none; }
 .mini-tag {

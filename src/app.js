@@ -1615,13 +1615,35 @@ function loop() {
   raf = requestAnimationFrame(loop);
 }
 
+// Following the playing row can be turned off (both 自動捲動 boxes, kept in step and remembered).
+const FOLLOW_KEY = 'highflowlab:follow';
+let autoFollow = localStorage.getItem(FOLLOW_KEY) !== 'off';
+function syncFollowBoxes() {
+  for (const box of document.querySelectorAll('.follow-on')) box.checked = autoFollow;
+}
+for (const box of document.querySelectorAll('.follow-on')) {
+  box.addEventListener('change', (e) => {
+    autoFollow = e.target.checked;
+    localStorage.setItem(FOLLOW_KEY, autoFollow ? 'on' : 'off');
+    syncFollowBoxes();
+    if (autoFollow && transport.playing) lastRow = -1;   // catch up with the playing row at once
+  });
+}
+syncFollowBoxes();
+
+// The page turns while two rows are still left below the playing one, not on the last row.
+const FOLLOW_ROWS_AHEAD = 2;
 function follow(beat) {
   const row = Math.floor(beat / grid.beatsPerRow());
   if (row === lastRow) return;
   lastRow = row;
   placeDot();
+  if (!autoFollow) return;
   const r = grid.cellEl(beat).getBoundingClientRect();
-  if (r.top < 90 || r.bottom > window.innerHeight - 60) {
+  // one row's real height on screen: from this row to the next (gaps and label strips included)
+  const next = grid.cellEl(beat + grid.beatsPerRow());
+  const pitch = next ? next.getBoundingClientRect().top - r.top : r.height;
+  if (r.top < 90 || r.bottom + FOLLOW_ROWS_AHEAD * pitch > window.innerHeight - 60) {
     window.scrollBy({ top: r.top - window.innerHeight * 0.3, behavior: 'smooth' });
   }
 }
