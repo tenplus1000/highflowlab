@@ -2186,16 +2186,18 @@ async function pickRoom(c) {
 
 function leaveConv() {
   agentConv = null; agentRoomAfter = false; agentKeepNext = false; agentLoose = []; installNext = false;
+  retireRuns();
   delete agentPrefs.unsaved;
   saveAgentPrefs();
 }
 
 function convMenu() {
   if (busyNow()) return;
-  const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv, click: async () => {
-    if (agentConv) {
-      if (!(await leaveUnsaved())) return;
-      leaveConv();
+  const items = [{ text: '新對話', meta: '從頭開始', on: !agentConv && !installNext, click: async () => {
+    if (agentConv || installNext) {
+      if (agentConv && !(await leaveUnsaved())) return;
+      if ($('#agent-msg').value.trim() === INSTALL_PROMPT.trim()) $('#agent-msg').value = '';   // the helper's request was not sent
+      leaveConv();                                    // also ends an install helper not yet started
       say('it', '開始新的對話');
     }
     syncWho();
@@ -2969,6 +2971,7 @@ $('#stems-install').addEventListener('click', async () => {
 // In the install conversation, ```run blocks in a reply become a command with a 執行 button.
 function sayReply(text) {
   if (!text.includes('```run')) return say('it', text);
+  const conv = agentConv?.id || '';        // the install conversation this reply came from
   const el = say('it', '');
   for (const [k, part] of text.split(/```run[^\n]*\n?([\s\S]*?)```/).entries()) {
     if (k % 2 === 0) { if (part.trim()) el.append(part.trim()); continue; }
@@ -2984,6 +2987,7 @@ function sayReply(text) {
     const state = document.createElement('span');
     state.className = 'run-state';
     state.textContent = '看過再按：會在這台電腦上執行';
+    bar.dataset.conv = conv;
     go.addEventListener('click', () => runCommand(part.trim(), bar, state, el));
     bar.append(go, state);
     el.append(cmd, bar);
@@ -2994,8 +2998,22 @@ function sayReply(text) {
 }
 
 const RUN_HEADERS = { 'Content-Type': 'application/json', 'X-HFL-Run': '1' };
+// Still the install conversation that proposed this command (not left, dropped or replaced)?
+const runStillHere = (bar) => !!bar.dataset.conv && agentConv?.id === bar.dataset.conv && installing();
+
+// Leaving a conversation retires its commands: they cannot run, and nothing goes back.
+function retireRuns() {
+  for (const bar of agentLog.querySelectorAll('.run-bar')) {
+    if (runStillHere(bar)) continue;
+    bar.querySelector('button.primary')?.remove();
+    const note = bar.querySelector('.run-state');
+    if (note && !note.dataset.done) note.textContent = '這段安裝對話已經離開，不能再執行';
+  }
+}
+
 async function runCommand(cmd, bar, state, el) {
   if (busyNow()) { toast('等目前這一步做完'); return; }
+  if (!runStillHere(bar)) { retireRuns(); return; }
   bar.querySelector('button').remove();
   const stop = document.createElement('button');
   stop.type = 'button';
@@ -3010,7 +3028,7 @@ async function runCommand(cmd, bar, state, el) {
   $('#agent-send').disabled = true;
   let run;
   try {
-    const r = await fetch('/api/agent/run', { method: 'POST', headers: RUN_HEADERS, body: JSON.stringify({ cmd }) });
+    const r = await fetch('/api/agent/run', { method: 'POST', headers: RUN_HEADERS, body: JSON.stringify({ cmd, conv: bar.dataset.conv }) });
     run = await r.json();
     if (!r.ok) throw new Error(run.error || r.status);
     stop.addEventListener('click', () => fetch(`/api/agent/run/${run.id}/stop`, { method: 'POST', headers: RUN_HEADERS, body: '{}' }));
@@ -3030,10 +3048,13 @@ async function runCommand(cmd, bar, state, el) {
   }
   stop.remove();
   out.textContent = run.out.slice(-4000) || '（沒有輸出）';
-  state.textContent = run.code === null ? '沒有執行' : `結束碼 ${run.code} · 結果傳給 AI`;
+  state.dataset.done = '1';
+  const back = runStillHere(bar);          // left meanwhile: the result is shown, and goes nowhere
+  state.textContent = run.code === null ? '沒有執行' : `結束碼 ${run.code}${back ? ' · 結果傳給 AI' : ' · 安裝對話已離開，結果沒有傳出'}`;
   agentLog.scrollTop = agentLog.scrollHeight;
   // the result goes back to the agent at once: it decides the next step
   const tail = run.out.length > 6000 ? `…（前面省略）\n${run.out.slice(-6000)}` : run.out;
+  if (!back) return;
   $('#agent-msg').value = `指令：${cmd}\n${run.code === null ? '沒有執行' : `結束碼 ${run.code}`}\n輸出：\n\`\`\`\n${tail || '（沒有輸出）'}\n\`\`\``;
   await sendAgent();
 }

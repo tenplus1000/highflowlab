@@ -170,3 +170,15 @@ def test_the_install_helper_never_goes_to_a_room_member():
     for fn in ("async function pickRoom(", "async function callIntoRoom("):
         body = app[app.index(fn):]
         assert "installing()" in body[:body.index("\n}\n")], f"{fn} must refuse while the install helper is open"
+
+
+def test_commands_belong_to_their_install_conversation():
+    # a command left behind by a conversation that was left or dropped never runs, and its output goes nowhere
+    app = source(ROOT / "src" / "app.js")
+    run = app[app.index("async function runCommand("):]
+    run = run[:run.index("\n}\n")]
+    assert run.count("runStillHere(bar)") >= 2, "check the conversation before running and before sending the result back"
+    leave = app[app.index("function leaveConv() {"):]
+    assert "retireRuns()" in leave[:leave.index("\n}\n")]
+    serve = source(ROOT / "tools" / "serve.py")
+    assert '.get("purpose") == "install"' in serve, "the server runs commands only for an install conversation"

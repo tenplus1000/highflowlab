@@ -1,10 +1,13 @@
 // Playback: the beat track and a metronome on one Web Audio clock. A song split into stems plays
-// its beat and vocals instead of the original (each with its own level), from the same position.
+// the original and both stems together, in step, on the same clock; opening or closing the stems
+// only crossfades between the two paths (a few milliseconds), so nothing restarts and the beat
+// never stops.
 
 import { beatStart, secPerBeat, songEnd, BEATS_PER_BAR } from './model.js';
 
 const LOOKAHEAD = 0.12;   // seconds of clicks scheduled ahead
 const TICK_MS = 25;
+const FADE = 0.015;       // seconds of crossfade when opening or closing the stems
 
 export class Transport {
   constructor() {
@@ -20,8 +23,10 @@ export class Transport {
     this.beatLevel = 0.9;
     this.stems = null;          // {beat, vocals} AudioBuffers, once split
     this.useStems = false;      // open: play the stems; closed: the original
-    this.stemLevels = { beat: 0.9, vocals: 0.9 };
+    this.stemLevels = { beat: 1, vocals: 1 };   // under the song's own level: opening does not get quieter
     this.stemGains = {};
+    this.paths = {};            // original / stems: the crossfade between them
+    this.stemSources = null;
     this.sources = [];
   }
 
@@ -32,10 +37,15 @@ export class Transport {
       this.beatGain = this.ctx.createGain();
       this.clickGain.connect(this.ctx.destination);
       this.beatGain.connect(this.ctx.destination);
+      for (const k of ['original', 'stems']) {
+        this.paths[k] = this.ctx.createGain();
+        this.paths[k].gain.value = (k === 'stems') === this.useStems ? 1 : 0;
+        this.paths[k].connect(this.beatGain);   // the song's own level applies over both
+      }
       for (const k of ['beat', 'vocals']) {
         this.stemGains[k] = this.ctx.createGain();
         this.stemGains[k].gain.value = this.stemLevels[k];
-        this.stemGains[k].connect(this.beatGain);   // the song's own level still applies over both
+        this.stemGains[k].connect(this.paths.stems);
       }
       this.setLevels(this.clickLevel, this.beatLevel);
     }
@@ -55,10 +65,35 @@ export class Transport {
     if (this.stemGains[which]) this.stemGains[which].gain.value = level;
   }
 
-  // Switch between the original and the stems; while playing, carry on from where it is.
+  // Switch between the original and the stems: a short crossfade, playback goes on untouched.
   setUseStems(on) {
     this.useStems = on;
-    if (this.playing) this.play(this.song, this.from + (this.ctx.currentTime - this.startAt));
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const [k, g] of Object.entries(this.paths)) {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(g.gain.value, now);
+      g.gain.linearRampToValueAtTime((k === 'stems') === on ? 1 : 0, now + FADE);
+    }
+    if (on && this.playing && !this.stemSources) this.startStems(now);   // split while playing: join in step
+  }
+
+  // The stems start at the same track time the original is at, on the same clock.
+  startStems(at) {
+    if (!this.stems || !this.useBeat) return;
+    const when = Math.max(at, this.startAt);
+    const offset = this.from + (when - this.startAt);
+    this.stemSources = [];
+    for (const k of ['beat', 'vocals']) {
+      const buffer = this.stems[k];
+      if (offset >= buffer.duration) continue;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.stemGains[k]);
+      src.start(when, offset);
+      this.sources.push(src);
+      this.stemSources.push(src);
+    }
   }
 
   async decodeOnly(arrayBuffer) {
@@ -84,17 +119,14 @@ export class Transport {
     this.startAt = ctx.currentTime + 0.06;
     this.playing = true;
 
-    const tracks = this.useStems && this.stems
-      ? [[this.stems.beat, this.stemGains.beat], [this.stems.vocals, this.stemGains.vocals]]
-      : [[this.buffer, this.beatGain]];
-    for (const [buffer, out] of tracks) {
-      if (!this.useBeat || !buffer || this.from >= buffer.duration) continue;
+    if (this.useBeat && this.buffer && this.from < this.buffer.duration) {
       const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(out);
+      src.buffer = this.buffer;
+      src.connect(this.paths.original);
       src.start(this.startAt, this.from);
       this.sources.push(src);
     }
+    this.startStems(this.startAt);   // with stems they always run beside the original: switching is only a fade
 
     const spb = secPerBeat(song);
     this.nextBeat = Math.ceil((this.from - beatStart(song, 0)) / spb - 1e-6);   // grid index, may be < 0
@@ -154,6 +186,7 @@ export class Transport {
       src.disconnect();
     }
     this.sources = [];
+    this.stemSources = null;
     this.playing = false;
   }
 }

@@ -5,7 +5,7 @@
     GET  /api/stems/<id>            → {state: none|working|ready|failed, ...}   (tools/stems.py)
     POST /api/stems/<id>            → start splitting the song's audio into beat and vocals
     GET  /api/stems/<id>/<beat|vocals> → the stem (WAV)
-    POST /api/agent/run             {"cmd"} → a command the install helper asked for, run here when the
+    POST /api/agent/run             {"cmd", "conv"} → a command the install helper (conv) asked for, run here when the
                                     person pressed 執行 (this computer's page only; tools/runner.py)
     GET  /api/agent/run/<run id>    → {out, done, code};  POST …/<run id>/stop
     POST /api/songs                 {"title", "song"} → {"id", "version"}   (a new file, never over one)
@@ -428,6 +428,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not self.local_page():
                 self.send_json(403, {"error": "只有這台電腦上的寫歌器頁面能執行指令"})
                 return
+            if len(parts) == 3:
+                # only for an install conversation (a command in any other reply is never run)
+                try:
+                    is_install = convs.get(str(body.get("conv") or "")).get("purpose") == "install"
+                except (OSError, ValueError):
+                    is_install = False
+                if not is_install:
+                    self.send_json(403, {"error": "只有安裝本機分軌的對話能執行指令"})
+                    return
             try:
                 self.send_json(200, runner.stop(parts[3]) if len(parts) == 5 else runner.start(str(body.get("cmd") or "")))
             except ValueError as error:
