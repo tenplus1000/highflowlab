@@ -1997,7 +1997,7 @@ async function setMemberModel(member, model) {
       body: JSON.stringify({ model, name: member.label }) });
     const out = await res.json();
     if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
-    if (member.conv) agentConv = out;
+    if (member.conv) { agentConv = out; if (out.warning) say('err', out.warning); }
     else memberModelSet.set(member.label, { model, at: Date.now() });
     say('it', `${member.label} 改用 ${model}，下一輪開始用`);
     await loadAgents();
@@ -2043,6 +2043,21 @@ async function leaveUnsaved() {
 
 async function pickAccount(c, model) {
   if (busyNow()) return;
+  if (agentConv && agentConv.backend === c.key && model && model !== agentConv.model) {
+    // same account, another model: the conversation itself changes model (failing, nothing changes)
+    try {
+      const res = await fetch(`/api/agent/convs/${agentConv.id}/model`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) });
+      const out = await res.json();
+      if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
+      agentConv = out;
+      agentConvs = agentConvs.map((v) => (v.id === out.id ? out : v));
+      if (out.warning) say('err', out.warning);
+    } catch (err) {
+      say('err', `沒有換成：${err.message || err}`);
+      return;
+    }
+  }
   if (agentConv && agentConv.backend !== c.key) {
     if (vendorOf(agentConv.backend) === c.vendor) {
       // same vendor: the same conversation goes on under the other login (in the room: re-adopted)
@@ -2053,6 +2068,7 @@ async function pickAccount(c, model) {
         if (!res.ok) { say('err', `沒有換成：${out.error}`); return; }
         agentConv = out;
         say('it', `接下來用 ${c.label} 接著同一段對話`);
+        if (out.warning) say('err', out.warning);
       } catch (err) {
         say('err', `沒有換成：${err.message || err}`);
         return;
@@ -2375,10 +2391,10 @@ async function sendAgent() {
 const roomShown = new Set();   // room posts already shown in the window (by seq)
 async function sendToRoom(choice, text, selection) {
   const name = choice.label;
-  await files.flush();   // it reads the file: let it see what is on screen
   let seq;
-  roomPosting = true;
+  roomPosting = true;   // from here until the room has it: saving the song first is part of sending
   try {
+    await files.flush();   // it reads the file: let it see what is on screen
     const res = await fetch('/api/agent/room', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

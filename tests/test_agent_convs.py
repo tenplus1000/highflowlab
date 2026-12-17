@@ -271,3 +271,20 @@ def test_re_adopting_an_offline_conversation_keeps_it_offline(tmp_path, monkeypa
     calls.clear()
     convs.set_model(c["id"], "sonnet", str(tmp_path / "b"), online=True)
     assert calls == ["adopt"]
+
+
+def test_a_failed_off_after_re_adopting_is_reported_not_hidden(tmp_path, monkeypatch):
+    monkeypatch.setattr(convs, "DIR", tmp_path / "convs")
+    monkeypatch.setenv("ROOMS_CLAUDE_HOMES", f"main={tmp_path}")
+    c = convs.create("main", "claude", "haiku", "下線中")
+    c.update(session="sid-9", room={"id": "R1", "member": "下線中"})
+    convs.save(c)
+
+    class Result:
+        def __init__(self, code):
+            self.returncode, self.stdout, self.stderr = code, "", "boom" if code else ""
+
+    monkeypatch.setattr(convs.subprocess, "run", lambda cmd, **kw: Result(1 if cmd[1] == "off" else 0))
+    out = convs.set_model(c["id"], "opus", str(tmp_path), online=False)
+    assert out["model"] == "opus" and "上線" in out["warning"]     # the change stands, the page is told
+    assert "warning" not in convs.get(c["id"])                     # not stored with the conversation

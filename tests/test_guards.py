@@ -127,3 +127,17 @@ def test_busy_covers_everything_in_flight():
     for flag in ("agentBusy", "roomPosting"):
         assert flag in body, f"busyNow does not look at {flag}"
     assert re.search(r"finally \{\s*roomPosting = false", APP), "roomPosting is not cleared when the post ends"
+
+
+def test_sending_to_the_room_is_busy_before_anything_is_awaited():
+    body = js_blocks()["sendToRoom"]
+    assert body.index("roomPosting = true") < body.index("await "), "something is awaited before sending counts as busy"
+
+
+def test_every_room_command_result_is_checked():
+    # a second room command whose exit status is ignored reports success for a half-done change
+    text = source(ROOT / "tools" / "convs.py")
+    for m in re.finditer(r"(\w+) = subprocess\.run\(\[str\(ROOM_BIN\)", text):
+        assert re.search(rf"\b{m.group(1)}\.returncode", text[m.end():m.end() + 800]), \
+            f"the result of a room command ({m.group(1)}) is not checked"
+    assert not re.search(r"^\s+subprocess\.run\(\[str\(ROOM_BIN\)", text, re.M), "a room command whose result is dropped"
