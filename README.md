@@ -1,3 +1,5 @@
+![highflowlab — Rap theory, on a grid.](assets/cover.png)
+
 # highflowlab
 
 **學院派饒舌寫歌器 — rap theory, on a grid.**
