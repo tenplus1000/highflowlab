@@ -168,5 +168,5 @@ python3 -m venv .venv && .venv/bin/pip install pypinyin
 ## Test
 
 ```sh
-node --test tests/
+node --test tests/*.test.js
 ```
