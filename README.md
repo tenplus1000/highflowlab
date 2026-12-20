@@ -2,6 +2,8 @@
 
 # highflowlab
 
+English · [繁體中文](README.zh-TW.md)
+
 **學院派饒舌寫歌器 — rap theory, on a grid.**
 
 Write a verse the way it is actually rapped: every beat is a cell, every cell is split into

@@ -63,7 +63,7 @@ def test_virtual_env_programs_come_from_one_place():
 def test_no_built_in_account_names():
     # accounts are whatever the user names in their own settings
     pattern = re.compile(r"\b(claude|codex)[-_ ]?([0-9]+|alt|b)\b", re.I)
-    files = TOOLS + [ROOT / "src" / "app.js", ROOT / "index.html", ROOT / "README.md"]
+    files = TOOLS + [ROOT / "src" / "app.js", ROOT / "index.html", ROOT / "README.md", ROOT / "README.zh-TW.md"]
     bad = [f"{p.name}:{m.group(0)}" for p in files for m in pattern.finditer(source(p))]
     assert not bad, f"account names written into the code (they come from settings): {bad}"
 
