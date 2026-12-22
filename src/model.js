@@ -182,7 +182,8 @@ export function keepRhymes(old, beat) {
 
 // The rhyme groups up to the highest one in use: for each group, its members, a member being
 // a run of syllables in a row that are all in that group (a 5-syllable run is one five-syllable
-// rhyme). Rests inside a run do not break it. Member: { beat, slot, n, text }.
+// rhyme). Rests inside a run do not break it. Member: { beat, slot, n, text, end }, end being
+// where its last syllable is.
 export function rhymeMembers(song) {
   const groups = [];
   const open = new Map();     // group → the member still growing
@@ -194,14 +195,96 @@ export function rhymeMembers(song) {
       for (const g of rs) {
         while (groups.length <= g) groups.push([]);
         const m = open.get(g);
-        if (m) { m.n++; m.text += tok.t; continue; }
-        const fresh = { beat: i, slot: k, n: 1, text: tok.t };
+        if (m) { m.n++; m.text += tok.t; m.end = { beat: i, slot: k }; continue; }
+        const fresh = { beat: i, slot: k, n: 1, text: tok.t, end: { beat: i, slot: k } };
         groups[g].push(fresh);
         open.set(g, fresh);
       }
     });
   });
   return groups;
+}
+
+// What the playing page pops up, in the order it is sung. Every member of a rhyme group counts,
+// from its first (×1), as soon as its first syllable has been sung: the cue's place is the slot
+// right after that syllable. Names: how many syllables (雙押), with what the member does named in
+// front when the marks show it, a bar counting as one line until songs mark their lines:
+//   隔句 / 隔 N 句  the group's member before is N + 1 lines back (N up to 3); the lines between
+//                  have none of it, the member before being the group's previous one
+//   句首           it starts the line
+//   跳押           another group landed since the group's member before, in this line or the last
+//   句內           the member before is in the same line
+//   連韻           the member before is in the line just before, nothing else landing between
+// Further apart than that it is named by its syllables alone.
+// Beats sung as triplets (three syllables evenly across a beat: 3 slots, or 6 with every other one
+// sung) count too when two or more come in a row, from ×2. Cue: { beat, slot, end, key, label,
+// count, last }, key telling the rows apart (a group's number, or 'triplet'); end is where the
+// rhyme's last syllable is; last when nothing after it in the song counts on that key.
+export function rhymeCues(song) {
+  const groups = rhymeMembers(song);
+  const all = [];
+  groups.forEach((members, group) => members.forEach((m, k) => all.push({ ...m, group, k })));
+  all.sort((a, b) => a.beat - b.beat || a.slot - b.slot || a.group - b.group);
+  const lineOf = (beat) => Math.floor(beat / BEATS_PER_BAR);
+  const firstOfLine = new Map();     // line → where its first syllable is
+  song.beats.forEach((b, i) => b.slots.forEach((tok, k) => {
+    if (tok && !firstOfLine.has(lineOf(i))) firstOfLine.set(lineOf(i), { beat: i, slot: k });
+  }));
+  const cues = [];
+  all.forEach((m, at) => {
+    const members = groups[m.group];
+    const before = m.k ? members[m.k - 1] : null;
+    const line = lineOf(m.beat);
+    const first = firstOfLine.get(line);
+    let named = '';
+    if (before) {
+      const gap = line - lineOf(before.beat);
+      const between = all.slice(0, at).filter((o) => o.group !== m.group && after(o, before));
+      if (gap >= 2 && gap <= MAX_SKIP_LINES + 1) named = gap === 2 ? '隔句' : `隔 ${gap - 1} 句`;
+      else if (first && first.beat === m.beat && first.slot === m.slot) named = '句首';
+      else if (gap <= 1 && between.length) named = '跳押';
+      else if (gap === 0) named = '句內';
+      else if (gap === 1) named = '連韻';
+    } else if (first && first.beat === m.beat && first.slot === m.slot) named = '句首';
+    cues.push({
+      beat: m.beat, slot: m.slot + 1, end: m.end, key: m.group,
+      label: named + rhymeKind(m.n), count: m.k + 1, last: m.k === members.length - 1,
+    });
+  });
+  // triplets
+  let run = 0;
+  let open = null;
+  for (let i = 0; i < song.beats.length; i++) {
+    const n = song.beats[i].slots.length;
+    const sung = song.beats[i].slots.map(Boolean);
+    const triplet = spanOf(song, i) === 1 && headOf(song, i) === i
+      && ((n === 3 && sung.every(Boolean)) || (n === 6 && sung.every((x, k) => x === (k % 2 === 0))));
+    if (!triplet) { if (open) open.last = true; open = null; run = 0; continue; }
+    run++;
+    if (run < 2) continue;              // one triplet beat alone is just three syllables: shown from ×2
+    open = { beat: i, slot: n === 3 ? 1 : 2, end: { beat: i, slot: n - 1 }, key: 'triplet', label: '三連音', count: run, last: false };
+    cues.push(open);
+  }
+  if (open) open.last = true;
+  return cues.sort((a, b) => a.beat - b.beat || a.slot - b.slot);
+}
+
+const MAX_SKIP_LINES = 3;
+
+function after(a, b) {
+  return a.beat > b.beat || (a.beat === b.beat && a.slot > b.slot);
+}
+
+const RHYME_DIGITS = ['', '單', '雙', '三', '四', '五', '六', '七', '八', '九', '十'];
+// 單押, 雙押 … 十押, then 11押 and on.
+export function rhymeKind(n) {
+  return `${RHYME_DIGITS[n] || n}押`;
+}
+
+// Whether the place `at` ({ beat, slot }) comes after `from` and no later than `to`.
+export function placeIn(at, from, to) {
+  const cmp = (a, b) => a.beat - b.beat || a.slot - b.slot;
+  return (!from || cmp(at, from) > 0) && cmp(at, to) <= 0;
 }
 
 // Move rhyme group `from` to place `to`; the groups in between shift over by one.

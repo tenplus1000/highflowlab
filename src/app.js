@@ -8,6 +8,7 @@ import { Transport } from './audio.js';
 import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
 import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS, singerColor } from './grid.js';
+import { RhymePop } from './rhymepop.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
 import { makeMixer } from './mixer.js';
@@ -1589,9 +1590,39 @@ function stop() {
 const mini = $('#mini');
 let miniAt = '';
 
+// The rhyme counts pop up under the dock, which folds into a square while playing, in the lane
+// the dock keeps clear beside the rows (keepClear). Under 700px the dock is a bottom bar: there the
+// rows give up a narrow lane on the right while playing.
+const pop = new RhymePop($('#rhyme-pop'), (key) => (key === 'triplet' ? TRIPLET_COLOR : rhymeColor(key, song)));
+const TRIPLET_COLOR = '#62e3cc';
+function placePop(on) {
+  pop.clear();
+  dock.classList.remove('open');
+  document.body.classList.remove('rp-lane');
+  const box = $('#rhyme-pop');
+  for (const k of ['left', 'right', 'top', 'height']) box.style[k] = '';
+  box.classList.remove('at-left');
+  if (!on) return;
+  if (narrow.matches) {
+    const lane = box.offsetWidth + 2 * (window.innerWidth - box.getBoundingClientRect().right);
+    document.body.style.setProperty('--rp-lane', `${lane}px`);
+    if (song.beats.some((b) => b.slots.some((t) => t?.r?.length))) document.body.classList.add('rp-lane');
+    return;
+  }
+  const d = dock.getBoundingClientRect();
+  const atLeft = d.left + d.width / 2 < window.innerWidth / 2;
+  box.classList.toggle('at-left', atLeft);
+  if (atLeft) box.style.left = `${d.left}px`;
+  else box.style.right = `${window.innerWidth - d.right + 10}px`;   // the letters lean right at the top
+  const top = d.bottom + 14;
+  box.style.top = `${top}px`;
+  box.style.height = `${Math.max(160, Math.min(520, window.innerHeight - top - 24))}px`;
+}
+
 function showMini(on) {
   document.body.classList.toggle('playing', on);
   miniAt = '';
+  placePop(on);
   if (!on) return;
   const list = $('#mini-tags');
   list.replaceChildren();
@@ -1627,6 +1658,7 @@ function loop() {
   const loc = locate(song, t);
   const slot = grid.setNow(loc);
   syncMini(loc);
+  pop.update(song, loc);
   if (slot && !slot.classList.contains('rest')) {
     const r = slot.getBoundingClientRect();
     water.drop(r.left + r.width / 2, r.top + r.height / 2, 0.42);
@@ -3145,7 +3177,7 @@ grid.maxRowBeats = roomy.matches ? 4 : 0;
 // rhymes or adding a label never sends you back up the page.
 
 const dock = $('#dock');
-const DOCK_KEY = 'highflowlab:dock';
+const DOCK_KEY = 'highflowlab:dock-right';   // (the dock used to start on the left, under another key)
 
 function placeDock(x, y) {
   const w = dock.offsetWidth;
@@ -3160,7 +3192,7 @@ function placeDock(x, y) {
 {
   let at = null;
   try { at = JSON.parse(localStorage.getItem(DOCK_KEY)); } catch { /* none */ }
-  placeDock(at?.[0] ?? 8, at?.[1] ?? 150);
+  placeDock(at?.[0] ?? window.innerWidth - dock.offsetWidth - 8, at?.[1] ?? 150);
   requestAnimationFrame(keepClear);
 }
 window.addEventListener('resize', () => {
@@ -3217,17 +3249,23 @@ function clearFloat(bar) {
   requestAnimationFrame(keepClear);
 }
 
-// Whatever floats over the left edge of the rows (the dock, an open palette) pushes the rows
-// over by its width, so it never covers words.
+// Whatever floats over the left or right edge of the rows (the dock, an open palette) pushes the
+// rows aside by its width, so it never covers words. The dock's side also keeps room for the rhyme
+// counts that pop up under it while playing.
+const POP_WIDTH = 140;
 function keepClear() {
-  let edge = 0;
+  let left = 0;
+  let right = 0;
   for (const el of narrow.matches ? [$('#rhyme-bar'), $('#singer-bar')] : [$('#dock'), $('#rhyme-bar'), $('#singer-bar')]) {
     if (getComputedStyle(el).position !== 'fixed') continue;
     const r = el.getBoundingClientRect();
-    if (!r.width || r.left > 120) continue;
-    edge = Math.max(edge, r.right + 34);   // and room for the agent dot beside it
+    if (!r.width) continue;
+    const isDock = el.id === 'dock';
+    if (r.left <= 120) left = Math.max(left, Math.max(r.right, isDock ? r.left + POP_WIDTH : 0) + 34);   // and room for the agent dot beside it
+    else if (r.right >= window.innerWidth - 120) right = Math.max(right, window.innerWidth - Math.min(r.left, isDock ? r.right - POP_WIDTH : r.left) + 16);
   }
-  document.body.style.paddingLeft = edge ? `${edge}px` : '';
+  document.body.style.paddingLeft = left ? `${left}px` : '';
+  document.body.style.paddingRight = right ? `${right}px` : '';
   $('#grid').style.paddingLeft = '';
   placeDot();
 }
@@ -3242,6 +3280,7 @@ dock.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-do]');
   if (!b) return;
   const what = b.dataset.do;
+  if (what === 'fold') { dock.classList.toggle('open'); return; }
   if (what === 'rhyme') setPaint(paintOpen ? null : 'none');
   if (what === 'singer') {
     if (grid.sing !== null) setSing(null);

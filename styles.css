@@ -1318,3 +1318,89 @@ body.painting:has(#rhyme-pick.on) .grid .cell { cursor: copy; }
 .msg .run-bar { display: flex; gap: 8px; align-items: center; }
 .msg .run-out { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); font: 12px var(--mono); color: var(--muted); white-space: pre-wrap; }
 .msg .run-state { font-size: 12px; color: var(--muted); }
+
+/* ---------- rhyme counts while playing (rhymepop.js) ---------- */
+/* placed under the dock by placePop(); the newest at the bottom, pushing the others up */
+.rhyme-pop {
+  position: fixed;
+  width: 140px;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+.rhyme-pop.at-left, .rhyme-pop.at-left .rp-badge { align-items: flex-start; }
+body:not(.playing) .rhyme-pop { display: none; }
+body.rp-lane.playing .grid { margin-right: var(--rp-lane, 130px); }
+.rp-row { transition: transform 0.32s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.52s, filter 0.52s; }
+.rp-row.out { opacity: 0; filter: blur(4px); transform: translateY(-18px) scale(0.92); }
+.rp-badge {
+  /* floating letters in the group's colour turned up loud, a black outline, a stepped edge
+     underneath so they stand off the page, leaning forward; one face for the whole label */
+  --lean: perspective(500px) rotateX(10deg) skewX(-7deg);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-family: var(--font-latin);
+  font-weight: 700;
+  line-height: 1.05;
+  color: color-mix(in oklab, var(--rp), white 18%);
+  -webkit-text-stroke: 6px #050a0c;
+  paint-order: stroke fill;
+  text-shadow:
+    0 2px 0 color-mix(in oklab, var(--rp), black 30%),
+    0 4px 0 color-mix(in oklab, var(--rp), black 45%),
+    0 6px 0 #050a0c,
+    0 12px 16px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  transform: var(--lean);
+  transform-origin: 50% 100%;
+  animation: rp-pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.rp-kind { font-size: 19px; letter-spacing: 1px; }
+.rp-count { display: inline-block; font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; transform-origin: 50% 80%; }
+.rp-count.bump { animation: rp-bump 0.48s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+@keyframes rp-pop {
+  0%   { transform: var(--lean) translateY(64px) scale(0.4); opacity: 0; }
+  42%  { transform: var(--lean) translateY(-14px) scale(1.12); opacity: 1; }
+  52%  { transform: var(--lean) translate(-4px, -12px) rotate(-4deg) scale(1.1); }
+  62%  { transform: var(--lean) translate(4px, -8px) rotate(3deg) scale(1.06); }
+  72%  { transform: var(--lean) translate(-2px, -4px) rotate(-1.5deg) scale(1.03); }
+  84%  { transform: var(--lean) translate(1px, -1px) rotate(0.6deg); }
+  100% { transform: var(--lean); }
+}
+@keyframes rp-bump {
+  0%   { transform: scale(1); }
+  30%  { transform: translateY(-8px) scale(1.4); }
+  44%  { transform: translateY(-7px) scale(1.35) rotate(-6deg); }
+  58%  { transform: translateY(-5px) scale(1.25) rotate(5deg); }
+  72%  { transform: translateY(-2px) scale(1.1) rotate(-2deg); }
+  100% { transform: scale(1); }
+}
+@media (max-width: 700px) {
+  .rhyme-pop { width: 104px; right: 8px; bottom: 40vh; gap: 8px; }
+  .rp-badge { -webkit-text-stroke: 4px #050a0c; }
+  .rp-kind { font-size: 13px; letter-spacing: 0; }
+  .rp-count { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-badge, .rp-count.bump { animation: none; }
+}
+
+/* while playing the dock folds into one square; pressing it opens the tools again */
+.dock-fold { display: none; }
+body.playing .dock:not(.open) > :not(.dock-fold) { display: none; }
+body.playing .dock .dock-fold {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0;
+}
+.dock-fold span { width: 20px; height: 2px; border-radius: 1px; background: var(--muted); }
+.dock-fold:hover span { background: var(--text); }

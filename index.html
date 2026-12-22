@@ -147,6 +147,7 @@
 <div class="bar-spacer" id="singer-spacer"></div>
 
 <main id="grid" class="grid" aria-label="格子"></main>
+<div id="rhyme-pop" class="rhyme-pop" aria-hidden="true"></div>
 
 <div class="grid-foot">
   <button type="button" class="btn small" id="undo" title="復原（Ctrl+Z）">↶ 復原</button>
@@ -248,6 +249,7 @@
 
 <div id="dock" class="dock" aria-label="工具列">
   <span class="dock-grip" title="拖這裡移動工具列">⋮⋮</span>
+  <button type="button" class="dock-fold" data-do="fold" title="播放中：打開工具列" aria-label="工具列"><span></span><span></span><span></span></button>
   <button type="button" data-do="rhyme" title="標韻腳（開關左邊的色盤）">韻腳</button>
   <button type="button" data-do="singer" title="標演唱者">演唱者</button>
   <button type="button" data-do="label" title="在選的格子（或播放起點）加段落標籤">＋段落</button>

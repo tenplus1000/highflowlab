@@ -6,7 +6,7 @@ import {
   barAt, trackBeatAt,
   normalizeSong, foldOffset, coverTrack, addRest, removeRest, segments, restAt,
   addMarker, renameMarker, removeMarker, markersInBars, parseDraft, barTokens, barBeats, importDraft, gridText, applyAgent,
-  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, removeBeats, mergeBeats, splitBeat, spanOf, headOf, slotsInBeats,
+  insertBeats, moveMarker, stepSyllable, emptyBeat, keepRhymes, rhymeMembers, rhymeCues, rhymeKind, placeIn, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, removeBeats, mergeBeats, splitBeat, spanOf, headOf, slotsInBeats,
 } from '../src/model.js';
 
 const texts = (toks) => toks.map((t) => (t ? t.t : '_'));
@@ -283,6 +283,42 @@ test('rhyme groups live on syllables, survive retyping and saving, and runs make
   const typed = keepRhymes(saved.beats[2], beatFromText('風啊'));
   assert.deepEqual(typed.slots.map((t) => t.r), [[0], undefined]);
   assert.equal(keepRhymes(saved.beats[2], beatFromText('神')).slots[0].r, undefined);
+});
+
+test('rhyme cues count each group from ×1, once its first syllable is sung, and name what it does', () => {
+  const s = newSong({ bars: 4 });
+  s.beats = ['每天', '多少', '風', '說好', '要走', '過去', '那麼', '缺少',
+    '我們', '一起', '一二三', '四五六', '快樂', '時光', '不老', '跳躍'].map((t) => beatFromText(t));
+  const mark = (b, g) => s.beats[b].slots.forEach((tok) => { tok.r = [g]; });
+  mark(1, 0); mark(3, 0); mark(7, 0);     // 多少 說好 缺少
+  mark(4, 1); mark(13, 1);                 // 要走 … 時光, two lines apart
+  assert.deepEqual(rhymeCues(s).map((c) => [c.beat, c.slot, c.key, c.label, c.count, c.last]), [
+    [1, 1, 0, '雙押', 1, false],           // 少 not sung yet: it counts after 多
+    [3, 1, 0, '句內雙押', 2, false],
+    [4, 1, 1, '句首雙押', 1, false],
+    [7, 1, 0, '跳押雙押', 3, true],        // 要走 landed in between
+    [11, 1, 'triplet', '三連音', 2, true],
+    [13, 1, 1, '隔句雙押', 2, true],
+  ]);
+  assert.deepEqual(rhymeCues(s)[3].end, { beat: 7, slot: 1 });            // fades after the run's last syllable
+  assert.deepEqual([1, 2, 3, 8, 10, 11].map(rhymeKind), ['單押', '雙押', '三押', '八押', '十押', '11押']);
+});
+
+test('an even three across a beat is a triplet, shown when two come in a row', () => {
+  const s = newSong({ bars: 1 });
+  s.beats = ['一二三', '我_你_他_', '一二', '一二三'].map((t) => beatFromText(t));
+  // two in a row count from ×2; a lone one (the last beat) shows nothing
+  assert.deepEqual(rhymeCues(s).map((c) => [c.beat, c.label, c.count, c.last]), [[1, '三連音', 2, true]]);
+  s.beats[1] = beatFromText('一二三四');
+  assert.deepEqual(rhymeCues(s), []);
+});
+
+test('a place counts once between two frames of playback', () => {
+  const at = { beat: 4, slot: 1 };
+  assert.equal(placeIn(at, { beat: 4, slot: 0 }, { beat: 4, slot: 1 }), true);
+  assert.equal(placeIn(at, { beat: 4, slot: 1 }, { beat: 4, slot: 2 }), false);   // already passed
+  assert.equal(placeIn(at, { beat: 3, slot: 2 }, { beat: 4, slot: 0 }), false);   // not reached yet
+  assert.equal(placeIn(at, null, { beat: 5, slot: 0 }), true);
 });
 
 test('moving a rhyme group renumbers every syllable, the ones in between shift over', () => {

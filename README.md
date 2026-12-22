@@ -31,6 +31,11 @@ and the grid lights up as it plays, so the same page is your notebook and your k
   shows two voices; in the beat editor either voice can become the main one or be dropped
 - Mark rhymes: pick a group (as many as you need) and sweep over syllables; a run of syllables
   in a row is one multi-syllable rhyme, and a syllable can sit in several groups. Saved with the song
+- While playing, the marked rhymes pop up beside the rows the way rap shows count them: 「雙押 ×3」
+  jumps to ×4 the next time the group lands (once its first syllable is sung), named by what it
+  does where the marks show it (句首, 跳押, 句內, 連韻, 隔句; a bar counts as a line), plus triplet
+  runs (三連音, two beats or more). The dock sits on the right and folds into one square while
+  playing, the counts stacking under it
 - Export the bar-per-line draft; save / open songs as `.hfl.json`
 
 ## Run it
