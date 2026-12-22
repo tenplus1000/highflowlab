@@ -1,7 +1,8 @@
 // While a song plays, the marked rhymes pop up beside the lyrics, the way rap shows count them:
 // 「雙押 ×1」, and the next time the group lands it jumps to ×2 where it stands. A new group pops in
 // below and pushes the ones before it up a row; a group fades out once its last rhyme has been sung.
-import { rhymeCues, placeIn } from './model.js';
+import { placeIn } from './model.js';
+import { rhymeCues } from './rhymerules.js';
 
 const MAX_ROWS = 4;           // older groups beyond this fade out early
 const HOLD_MS = 900;          // how long a finished group stays after its last syllable
@@ -46,9 +47,10 @@ export class RhymePop {
   }
 
   // Call on every frame while playing.
-  update(song, loc) {
+  // rules: the rhyme rules in use (rhymerules.js useRules).
+  update(song, loc, rules) {
     if (!loc) return;
-    if (song !== this.cuesFor) { this.cues = rhymeCues(song); this.cuesFor = song; }
+    if (song !== this.cuesFor || rules !== this.rulesFor) { this.cues = rhymeCues(song, rules); this.cuesFor = song; this.rulesFor = rules; }
     const prev = this.prev;
     this.prev = loc;
     if (!prev) return this.fire({ beat: loc.beat, slot: loc.slot - 0.5 }, loc);
@@ -75,7 +77,8 @@ export class RhymePop {
       row.el.classList.remove('out');
       row.el.querySelector('.rp-kind').textContent = cue.label;
       const count = row.el.querySelector('.rp-count');
-      count.textContent = `×${cue.count}`;
+      count.textContent = cue.tail || `×${cue.count}`;
+      count.classList.toggle('tail', Boolean(cue.tail));
       restart(count, 'bump');
     } else {
       const el = document.createElement('div');
@@ -83,7 +86,8 @@ export class RhymePop {
       el.style.setProperty('--rp', loudColor(this.colorOf(cue.key)));
       el.innerHTML = '<div class="rp-badge"><span class="rp-kind"></span><span class="rp-count"></span></div>';
       el.querySelector('.rp-kind').textContent = cue.label;
-      el.querySelector('.rp-count').textContent = `×${cue.count}`;
+      el.querySelector('.rp-count').textContent = cue.tail || `×${cue.count}`;
+      el.querySelector('.rp-count').classList.toggle('tail', Boolean(cue.tail));
       this.el.append(el);
       row = { el };
       this.rows.set(cue.key, row);

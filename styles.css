@@ -1363,6 +1363,7 @@ body.rp-lane.playing .grid { margin-right: var(--rp-lane, 130px); }
 .rp-kind { font-size: 19px; letter-spacing: 1px; }
 .rp-count { display: inline-block; font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; transform-origin: 50% 80%; }
 .rp-count.bump { animation: rp-bump 0.48s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+.rp-count.tail { font-size: 24px; letter-spacing: 1px; }   /* 一韻到底 · 5 句, 交叉押 · ABAB */
 @keyframes rp-pop {
   0%   { transform: var(--lean) translateY(64px) scale(0.4); opacity: 0; }
   42%  { transform: var(--lean) translateY(-14px) scale(1.12); opacity: 1; }
@@ -1404,3 +1405,55 @@ body.playing .dock .dock-fold {
 }
 .dock-fold span { width: 20px; height: 2px; border-radius: 1px; background: var(--muted); }
 .dock-fold:hover span { background: var(--text); }
+
+/* ---------- rhyme rules window (rulesui.js) ---------- */
+.rules-card { width: min(980px, 100%); }
+.rules-list { display: grid; gap: 6px; }
+.rule-row {
+  display: grid;
+  grid-template-columns: 46px 64px minmax(120px, 170px) auto auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.rule-row.off { opacity: 0.5; }
+.rule-on { min-width: 40px; font-family: var(--font); font-size: 13px; }
+.rule-kind { font-size: 11px; color: var(--muted); text-align: center; border-radius: 999px; padding: 2px 6px; box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.rule-kind.k-lines { color: #ffd27a; }
+.rule-kind.k-triplet { color: var(--accent); }
+.rule-name {
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  font: 700 15px var(--font-latin);
+  outline: none;
+}
+.rule-name:focus { box-shadow: 0 0 0 2px var(--accent); }
+.rule-name.wide { width: min(320px, 100%); }
+.rule-from-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rule-stepper { gap: 3px; }
+.rule-stepper .step { width: 26px; padding: 4px 0; font-size: 15px; }
+.rule-stepper .rule-num { width: 40px; text-align: center; padding: 4px 0; border: 0; border-radius: 7px; background: rgba(0, 0, 0, 0.28); color: var(--text); font: 14px var(--mono); outline: none; }
+.rule-stepper .rule-num:focus { box-shadow: 0 0 0 2px var(--accent); }
+.rule-note { font-size: 12px; color: var(--muted); line-height: 1.5; min-width: 0; }
+.rule-tools { display: flex; align-items: center; gap: 4px; }
+.rule-tools .step { width: 28px; padding: 4px 0; font-size: 14px; }
+.rules-gap { flex: 1; }
+.rule-form { display: grid; gap: 14px; margin-top: 6px; }
+.rule-field { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; }
+.rule-field-body { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rule-field .seg { flex-wrap: wrap; }
+.rule-field .seg button { min-width: 0; }
+.rule-hint { font-size: 12px; color: var(--faint); }
+@media (max-width: 700px) {
+  .rule-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .rule-row .rule-kind, .rule-row .rule-from-label, .rule-row .rule-note { display: none; }
+  .rule-row .rule-stepper { grid-column: 2; }
+  .rule-row .rule-tools { grid-column: 3; }
+  .rule-field { grid-template-columns: 1fr; gap: 6px; }
+}

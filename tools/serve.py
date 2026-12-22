@@ -2,6 +2,8 @@
     GET  /api/songs                 → {"songs": [{id, title, bpm, beat, changed}]}
     GET  /api/people                → {"people": [{id, name, links, rules}]}   (owners and singers, tools/people.py)
     POST /api/people                {"person"} → the stored person (no id or an unknown one creates)
+    GET  /api/rhyme-rules           → {"rules": {order, presets, custom}}   (tools/rhymerules.py)
+    POST /api/rhyme-rules           {"rules"} → {"rules": what was stored}
     GET  /api/stems/<id>            → {state: none|working|ready|failed, ...}   (tools/stems.py)
     POST /api/stems/<id>            → start splitting the song's audio into beat and vocals
     GET  /api/stems/<id>/<beat|vocals> → the stem (WAV)
@@ -50,6 +52,7 @@ import accounts  # noqa: E402
 import agent  # noqa: E402
 import convs
 import people  # noqa: E402
+import rhymerules  # noqa: E402
 import runner  # noqa: E402
 import stems  # noqa: E402
 import room_bridge  # noqa: E402
@@ -158,6 +161,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parts == ["api", "people"]:
             self.send_json(200, {"people": people.listing()})
+            return
+        if parts == ["api", "rhyme-rules"]:
+            self.send_json(200, {"rules": rhymerules.load()})
             return
         if len(parts) == 3 and parts[:2] == ["api", "songs"]:
             try:
@@ -445,6 +451,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parts == ["api", "people"]:
             try:
                 self.send_json(200, people.save(body.get("person") or {}))
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            return
+        if parts == ["api", "rhyme-rules"]:
+            try:
+                self.send_json(200, {"rules": rhymerules.save(body.get("rules"))})
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             return

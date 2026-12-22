@@ -9,6 +9,8 @@ import { Water } from './water.js';
 import { WaveView, SNAPS } from './wave.js';
 import { Grid, Editor, rhymeColor, rhymeName, RHYME_PALETTE_ROWS, singerColor } from './grid.js';
 import { RhymePop } from './rhymepop.js';
+import { useRules, savedRules } from './rhymerules.js';
+import { openRules } from './rulesui.js';
 import { loadSong, saveSong, saveBeat, loadBeat, download } from './store.js';
 import { SongFiles } from './files.js';
 import { makeMixer } from './mixer.js';
@@ -1658,7 +1660,7 @@ function loop() {
   const loc = locate(song, t);
   const slot = grid.setNow(loc);
   syncMini(loc);
-  pop.update(song, loc);
+  pop.update(song, loc, rhymeRules);
   if (slot && !slot.classList.contains('rest')) {
     const r = slot.getBoundingClientRect();
     water.drop(r.left + r.width / 2, r.top + r.height / 2, 0.42);
@@ -2744,6 +2746,39 @@ async function connectFiles() {
 // ---------- people: the song's owners, and who sings, from one list (people/ beside the songs) ----------
 
 let peopleList = [];
+// ---------- rhyme rules ----------
+// Which kinds of rhyme the playing page counts and what it calls them (rhymerules.js). One set for
+// every song: in a file beside the songs when the page has its server, else in this browser.
+const RULES_KEY = 'highflowlab:rhyme-rules';
+let rhymeRules = useRules(readStoredRules());
+let rulesOnServer = false;
+function readStoredRules() {
+  try { return JSON.parse(localStorage.getItem(RULES_KEY) || 'null'); } catch { return null; }
+}
+async function loadRules() {
+  try {
+    const r = await fetch('/api/rhyme-rules');
+    if (!r.ok) return;
+    rulesOnServer = true;
+    const stored = (await r.json()).rules;
+    if (stored && Object.keys(stored).length) rhymeRules = useRules(stored);
+  } catch { /* no server: this browser's copy */ }
+}
+let rulesSaving = Promise.resolve();
+function setRules(rules) {
+  rhymeRules = rules;
+  const kept = savedRules(rules);
+  try { localStorage.setItem(RULES_KEY, JSON.stringify(kept)); } catch { /* no storage */ }
+  if (!rulesOnServer) return;
+  rulesSaving = rulesSaving.then(async () => {
+    const r = await fetch('/api/rhyme-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: kept }) });
+    if (!r.ok) toast(`押法規則沒存到：${(await r.json().catch(() => ({}))).error || r.status}`);
+  }).catch(() => toast('押法規則沒存到：連不到寫歌器的伺服器'));
+}
+function showRules() {
+  openRules($('#rules'), rhymeRules, setRules, async (text) => (await choiceBox(text, [{ key: 'no', text: '取消' }, { key: 'yes', text: '確定', primary: true }])) === 'yes');
+}
+
 async function loadPeople() {
   try {
     const r = await fetch('/api/people');
@@ -3281,6 +3316,7 @@ dock.addEventListener('click', (e) => {
   if (!b) return;
   const what = b.dataset.do;
   if (what === 'fold') { dock.classList.toggle('open'); return; }
+  if (what === 'rules') { showRules(); return; }
   if (what === 'rhyme') setPaint(paintOpen ? null : 'none');
   if (what === 'singer') {
     if (grid.sing !== null) setSing(null);
@@ -3409,6 +3445,7 @@ syncPicked();
 $('#redo').addEventListener('click', redo);
 connectFiles();
 loadPeople();
+loadRules();
 
 // for tests and debugging in the console
 window.highflowlab = { get song() { return song; }, transport, grid, wave, songEnd: () => songEnd(song) };

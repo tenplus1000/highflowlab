@@ -36,6 +36,12 @@ and the grid lights up as it plays, so the same page is your notebook and your k
   does where the marks show it (句首, 跳押, 句內, 連韻, 隔句; a bar counts as a line), plus triplet
   runs (三連音, two beats or more). The dock sits on the right and folds into one square while
   playing, the counts stacking under it
+- Rhyme rules (押法 in the dock): the 26 kinds rap shows count, from 單押 to 八押, where in the line
+  (句首, 句中, 句尾, 句內, 首尾), how a rhyme links to the last one (連韻, 跳押, 隔句, 隔 N 句, 跨句接押,
+  同拍位), how four line ends fall (AAAA, AABB, ABAB, ABBA) and triplets. The first rule that fits
+  names a rhyme; switch any off, rename it, show it only from a given count, reorder, or add your
+  own (syllables, place, link, lines apart, from which count, the name shown). Kept for every song
+  in `<folder>/rhyme-rules.json`
 - Export the bar-per-line draft; save / open songs as `.hfl.json`
 
 ## Run it
