@@ -6,6 +6,8 @@ import {
 } from './model.js';
 
 const DOUBLE_MS = 625;
+const FIT_SLACK = 3;     // px a syllable may run over its slot (a joined word's hyphen sits on the edge)
+const FIT_MIN = 8;       // px: the smallest a syllable shrinks to
 
 const isLatin = (t) => /^[\p{Script=Latin}\d'’.,!?-]+$/u.test(t);
 
@@ -87,6 +89,12 @@ export class Grid {
     this.now = null;
     // Chrome's own drag and drop (the "not allowed" cursor, then everything snaps back)
     // would take over a press-and-move here and cancel ours
+    // widths change with the window and when a web font arrives after the first fit
+    let refit = 0;
+    const again = () => { cancelAnimationFrame(refit); refit = requestAnimationFrame(() => this.song && this.fitText()); };
+    window.addEventListener('resize', again);
+    document.fonts?.addEventListener?.('loadingdone', again);
+    document.fonts?.ready?.then(again);
     root.addEventListener('dragstart', (e) => e.preventDefault());
     root.addEventListener('pointerdown', (e) => {
       const tag = e.target.closest('.section-tag');
@@ -393,6 +401,7 @@ export class Grid {
     const lead = (song.startBar || 0) * BEATS_PER_BAR;
     for (const m of song.markers || []) this.cells[Math.floor(m.beat - lead)]?.classList.add('section-start');
     this.root.replaceChildren(frag);
+    this.fitText();
     if (this.selected !== null) for (const el of this.els(this.selected)) el.classList.add('sel');
     this.setCue(this.cue);
   }
@@ -505,6 +514,23 @@ export class Grid {
     return cell;
   }
 
+  // A syllable wider than its slot (a long word, full-width punctuation, a narrow window) shrinks
+  // until it fits, so it never runs into the next one; one that fits keeps its size. Below the
+  // smallest readable size it is narrowed instead (its height stays). All slots are reset and read
+  // before any is written, so the page lays out once.
+  fitText(scope = this.root) {
+    const slots = [...scope.querySelectorAll('.slot:not(.rest)')];
+    for (const s of slots) { s.style.fontSize = ''; s.style.scale = ''; }
+    const over = slots
+      .filter((s) => s.clientWidth && s.scrollWidth > s.clientWidth + FIT_SLACK)
+      .map((s) => [s, s.clientWidth / s.scrollWidth, parseFloat(getComputedStyle(s).fontSize)]);
+    for (const [s, k, size] of over) {
+      const want = size * k * 0.95;
+      s.style.fontSize = `${Math.max(FIT_MIN, Math.floor(want))}px`;
+      if (want < FIT_MIN) s.style.scale = `${(want / FIT_MIN).toFixed(3)} 1`;
+    }
+  }
+
   // Every element showing beat i: one, or one per bar for a merged cell over bar lines.
   els(i) {
     return this.parts?.[i] || (this.cells?.[i] ? [this.cells[i]] : []);
@@ -611,6 +637,7 @@ export class Grid {
     if (!list.length) return;
     if (this.split) this.marks = { ends: songLines(this.song).ends, pauses: pausesAfter(this.song) };
     for (const el of list) this.fill(el, this.song.beats[i]);
+    for (const el of list) this.fitText(el);
     if (this.now && this.now.beat === i) this.setNow(this.now, true);
   }
 
