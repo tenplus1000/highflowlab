@@ -2,9 +2,10 @@
 //
 // A song is a list of beats (4/4, so four beats make a bar). Each beat is split
 // into slots; a slot holds one syllable token or null (a rest).
-// Token: { t: text, j: joinsNext, r?: rhyme groups } — joinsNext marks a word split across slots
-// ("Ex-plain"); r lists the rhyme groups (0, 1, …) the syllable is in: a syllable can rhyme
-// one way with some lines and another way with others.
+// Token: { t: text, j: joinsNext, r?: rhyme groups, e?: line end } — joinsNext marks a word split
+// across slots ("Ex-plain"); r lists the rhyme groups (0, 1, …) the syllable is in: a syllable can
+// rhyme one way with some lines and another way with others; e says where a line (a sentence) ends:
+// 1 after this syllable, 0 not here, 2 wherever the bar lines say (see songLines).
 // Beat: { slots, by?: singer, over?: [{ slots, by? }], span?: beats } — span > 1 makes the beat
 // cover the next span-1 beats as one cell (it may run over bar lines), its slots spread evenly over all of them
 // (2 + 3 slots merged: 5 even slots across two beats, which puts syllables off the beat). — by is who sings it (an index into
@@ -161,9 +162,10 @@ export function beatToText(beat) {
 
 // ---------- rhymes ----------
 
-// Retyping a beat makes new tokens; the syllables that are still there keep their rhyme group.
+// Retyping a beat makes new tokens; the syllables that are still there keep their rhyme groups
+// and their line ends.
 export function keepRhymes(old, beat) {
-  const marked = (old?.slots || []).filter((tok) => tok && tok.r?.length);
+  const marked = (old?.slots || []).filter((tok) => tok && (tok.r?.length || tok.e !== undefined));
   if (!marked.length) return beat;
   let from = 0;
   const slots = beat.slots.map((tok) => {
@@ -172,7 +174,10 @@ export function keepRhymes(old, beat) {
     for (let k = from; k < olds.length; k++) {
       if (olds[k].t === tok.t) {
         from = k + 1;
-        return olds[k].r?.length ? { ...tok, r: olds[k].r.slice() } : tok;
+        const kept = { ...tok };
+        if (olds[k].r?.length) kept.r = olds[k].r.slice();
+        if (olds[k].e !== undefined) kept.e = olds[k].e;
+        return kept;
       }
     }
     return tok;
@@ -180,14 +185,109 @@ export function keepRhymes(old, beat) {
   return { slots };
 }
 
+// ---------- lines ----------
+// A line (a sentence) is where the singing comes to a close. By default every bar is one line;
+// the writer cuts a line after any syllable (e: 1 on it) or joins two across a bar line (e: 0 on
+// the bar's last syllable). Lines are counted over sung syllables only, so a bar of rests is no
+// line. Kept on the syllables, the lines move with the words and do not change with how many beats
+// a row shows.
+const sungInOrder = (song) => {
+  const out = [];
+  song.beats.forEach((b, i) => b.slots.forEach((tok, k) => { if (tok) out.push({ beat: i, slot: k, tok }); }));
+  return out;
+};
+const barOf = (beat) => Math.floor(beat / BEATS_PER_BAR);
+
+// { of: 'beat:slot' → line number, ends: Set of 'beat:slot' closing a line, first/last: line →
+// { beat, slot }, count }
+export function songLines(song) {
+  const sung = sungInOrder(song);
+  const of = new Map();
+  const ends = new Set();
+  const first = new Map();
+  const last = new Map();
+  let line = 0;
+  sung.forEach((x, n) => {
+    const key = `${x.beat}:${x.slot}`;
+    of.set(key, line);
+    if (!first.has(line)) first.set(line, { beat: x.beat, slot: x.slot });
+    last.set(line, { beat: x.beat, slot: x.slot });
+    const next = sung[n + 1];
+    const barLine = !next || barOf(next.beat) !== barOf(x.beat);
+    if (x.tok.e === 1 || (x.tok.e !== 0 && barLine) || !next) { ends.add(key); line++; }
+  });
+  return { of, ends, first, last, count: line };
+}
+
+// Syllables followed by a rest: where a line might end (shown as a hint, never cut on its own).
+export function pausesAfter(song) {
+  const out = new Set();
+  song.beats.forEach((b, i) => b.slots.forEach((tok, k) => {
+    if (!tok) return;
+    const next = k + 1 < b.slots.length ? b.slots[k + 1] : song.beats[i + 1]?.slots[0];
+    if (next === null || (k + 1 >= b.slots.length && song.beats[i + 1] && !song.beats[i + 1].slots.some(Boolean))) out.add(`${i}:${k}`);
+  }));
+  return out;
+}
+
+// Once the writer has touched the lines, every syllable says whether it ends one (e: 1 or 0), so
+// moving the bar lines (beats put in or taken out) moves no line end. A stretch the writer set back
+// to a line a bar says so (e: 2) and keeps following the bar lines, whatever is cut elsewhere,
+// until the writer cuts in it again.
+function fixLines(song) {
+  const { ends } = songLines(song);
+  const beats = song.beats.map((b, i) => (b.slots.some((tok) => tok && tok.e === undefined)
+    ? { ...b, slots: b.slots.map((tok, k) => (tok && tok.e === undefined ? { ...tok, e: ends.has(`${i}:${k}`) ? 1 : 0 } : tok)) }
+    : b));
+  return { ...song, beats };
+}
+
+function markEnd(song, beat, slot, e) {
+  const slots = song.beats[beat].slots.slice();
+  const tok = { ...slots[slot] };
+  if (e === undefined) delete tok.e; else tok.e = e;
+  slots[slot] = tok;
+  const beats = song.beats.slice();
+  beats[beat] = { ...beats[beat], slots };
+  return { ...song, beats };
+}
+
+// Cut the line after this syllable, or join it to the next when one ends here.
+export function toggleLineEnd(song, beat, slot) {
+  if (!song.beats[beat]?.slots[slot]) return song;
+  const fixed = fixLines(song);
+  return markEnd(fixed, beat, slot, songLines(fixed).ends.has(`${beat}:${slot}`) ? 0 : 1);
+}
+
+// Lines of n beats over beats from..to, counted from the stretch's first beat; its last syllable
+// ends a line. n = 0 sets the stretch back to a line a bar.
+export function setLines(song, from, to, n) {
+  const inside = (x) => x.beat >= from && x.beat <= to;
+  if (!n) {
+    let out = fixLines(song);
+    for (const x of sungInOrder(out).filter(inside)) out = markEnd(out, x.beat, x.slot, 2);
+    return out;
+  }
+  let out = fixLines(song);
+  const sung = sungInOrder(out).filter(inside);
+  sung.forEach((x, idx) => {
+    const next = sung[idx + 1];
+    const end = !next || Math.floor((next.beat - from) / n) !== Math.floor((x.beat - from) / n);
+    out = markEnd(out, x.beat, x.slot, end ? 1 : 0);
+  });
+  return out;
+}
+
+
 // The rhyme groups up to the highest one in use: for each group, its members, a member being
 // a run of syllables in a row that are all in that group (a 5-syllable run is one five-syllable
-// rhyme). Rests inside a run do not break it. Member: { beat, slot, n, text, end }, end being
-// where its last syllable is.
+// rhyme). A rest inside a beat does not break a run; a whole beat of rest does. Member: { beat,
+// slot, n, text, end }, end being where its last syllable is.
 export function rhymeMembers(song) {
   const groups = [];
   const open = new Map();     // group → the member still growing
   song.beats.forEach((beat, i) => {
+    if (!beat.slots.some(Boolean) && !(headOf(song, i) < i)) open.clear();   // a silent beat ends every run
     beat.slots.forEach((tok, k) => {
       if (!tok) return;
       const rs = tok.r || [];
@@ -1020,6 +1120,7 @@ function cleanSlots(b) {
     const tok = { t: s.t, j: !!s.j };
     const rs = (Array.isArray(s.r) ? s.r : [s.r]).filter((g) => Number.isInteger(g) && g >= 0 && g < MAX_RHYMES);
     if (rs.length) tok.r = [...new Set(rs)];     // older saves held one group as a number
+    if (s.e === 0 || s.e === 1 || s.e === 2) tok.e = s.e;
     return tok;
   });
   return { slots: clean.length ? clean : [null] };

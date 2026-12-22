@@ -145,6 +145,16 @@
   <button type="button" class="btn small" id="singer-done" hidden>結束標演唱者</button>
 </div>
 <div class="bar-spacer" id="singer-spacer"></div>
+<div class="split-bar keeps-pick" id="split-bar" hidden>
+  <span class="label">分句</span>
+  <p class="split-tip">點一個字＝在它後面切句，再點一次取消；小節線上的句尾也可以點掉。虛線＝那裡有停頓。按住 Shift 先點一段的頭、再點尾＝選這段。</p>
+  <span class="split-sub">選的這段（沒選＝整首）</span>
+  <button type="button" class="btn small" data-n="2">每 2 拍一句</button>
+  <button type="button" class="btn small" data-n="4">每 4 拍一句</button>
+  <button type="button" class="btn small" data-n="8">每 8 拍一句</button>
+  <button type="button" class="btn small ghost" data-n="0">還原一小節一句</button>
+  <button type="button" class="btn small primary" id="split-done">結束分句</button>
+</div>
 
 <main id="grid" class="grid" aria-label="格子"></main>
 <div id="rhyme-pop" class="rhyme-pop" aria-hidden="true"></div>
@@ -255,6 +265,7 @@
   <button type="button" data-do="rhyme" title="標韻腳（開關左邊的色盤）">韻腳</button>
   <button type="button" data-do="singer" title="標演唱者">演唱者</button>
   <button type="button" data-do="rules" title="播放時要顯示哪些押法、叫什麼名字，也可以自己加規則">押法</button>
+  <button type="button" data-do="split" title="切句子：押法的句首、句尾、隔句照這裡的句來算">分句</button>
   <button type="button" data-do="label" title="在選的格子（或播放起點）加段落標籤">＋段落</button>
   <button type="button" data-do="magic" title="魔術數字（M）">魔術數字</button>
   <button type="button" data-do="merge" title="合併選的幾拍，或拆開合併的格子（J）">合併</button>

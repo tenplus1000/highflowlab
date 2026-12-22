@@ -6,8 +6,9 @@ import { POSITIONS, LINKS, PRESETS, PRESET_NOTES, cleanRule } from './rhymerules
 const KIND_NAMES = { rhyme: '押韻', lines: '句尾排列', triplet: '三連音' };
 const SHAPES = { AAAA: 'AAAA 一韻到底', AABB: 'AABB 成對', ABAB: 'ABAB 交叉', ABBA: 'ABBA 包圍' };
 
-// el: the modal; rules: the rules in use; onChange(rules) after every change; confirm(text) → Promise<boolean>.
-export function openRules(el, rules, onChange, confirm) {
+// el: the modal; rules: the rules in use; onChange(rules) after every change; confirm(text) → Promise<boolean>;
+// split() goes on to cutting the song's lines.
+export function openRules(el, rules, onChange, confirm, split = null) {
   let list = rules.map((r) => ({ ...r }));
   let editing = null;          // the rule in the form, or null for the list
   const card = el.querySelector('.modal-card');
@@ -30,7 +31,7 @@ export function openRules(el, rules, onChange, confirm) {
 
   function drawList() {
     card.append(h('h2', '押法規則'),
-      h('p', '播放時，每次押韻由上往下找第一條符合的規則，用它的名字顯示；次數照韻腳組算，名字換了也不會多算。「{押}」會換成幾押（雙押、三押…）。一小節算一句。', 'modal-tip'));
+      h('p', '播放時，每次押韻由上往下找第一條符合的規則，用它的名字顯示；次數照韻腳組算，名字換了也不會多算。「{押}」會換成幾押（雙押、三押…）。句子預設一小節一句，按「分句」可以自己切。', 'modal-tip'));
     const rows = h('div', null, 'rules-list');
     list.forEach((r, i) => rows.append(row(r, i)));
     card.append(rows);
@@ -42,7 +43,8 @@ export function openRules(el, rules, onChange, confirm) {
       draw();
     });
     const done = button('完成', close, 'primary');
-    card.append(h('div', [add, reset, h('span', null, 'rules-gap'), done], 'modal-actions'));
+    const cut = split ? [button('分句…', () => { close(); split(); })] : [];
+    card.append(h('div', [add, reset, ...cut, h('span', null, 'rules-gap'), done], 'modal-actions'));
   }
 
   function row(r, i) {

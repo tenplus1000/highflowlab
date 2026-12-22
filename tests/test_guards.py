@@ -203,3 +203,52 @@ def test_whom_the_box_is_for_changes_only_through_move_draft():
     stray = [app.count("\n", 0, m.start()) + 1 for m in re.finditer(r"(?<!let )\b(agentConv|installNext) = ", app)
              if "moveDraft(() => {" not in app[max(0, m.start() - 160):m.start()]]
     assert not stray, f"agentConv / installNext changed outside moveDraft (lines {stray}): drafts would follow the wrong one"
+
+
+def page_ancestry():
+    """id -> the ids and classes of the element and everything it sits in, from index.html."""
+    from html.parser import HTMLParser
+    VOID = {"input", "img", "br", "hr", "meta", "link", "source", "wbr"}
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack, self.found = [], {}
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            me = ({f"#{a['id']}"} if a.get("id") else set()) | {f".{c}" for c in (a.get("class") or "").split()}
+            here = set().union(*self.stack, me) if self.stack else me
+            if a.get("id"):
+                self.found[a["id"]] = here
+            if tag not in VOID:
+                self.stack.append(me)
+
+        def handle_endtag(self, tag):
+            if tag not in VOID and self.stack:
+                self.stack.pop()
+
+    parser = P()
+    parser.feed(source(ROOT / "index.html"))
+    return parser.found
+
+
+def test_panels_that_use_the_picked_beats_keep_them():
+    # A press outside the grid lets go of the picked beats; a panel whose buttons act on them must
+    # be spared (it, or what it sits in, listed in that handler; .keeps-pick marks such a panel), or
+    # the press empties the pick before its button reads it and the change lands on the whole song.
+    app = source(ROOT / "src" / "app.js")
+    clear = re.search(r"closest\('([^']*)'\) && picked\.size\) \{ picked = new Set\(\)", app)
+    assert clear, "the handler that lets go of the picked beats moved: update this guard"
+    spared = {x.strip() for x in clear.group(1).split(",")}
+    assert ".keeps-pick" in spared
+    where = page_ancestry()
+    bad = []
+    for name, body in js_blocks().items():
+        m = re.match(r"handler:#([\w-]+):click$", name)
+        first = body.split("\n", 1)[0]
+        if first.rstrip().endswith(");"):          # a one-line handler: only that line is it
+            body = first
+        if m and re.search(r"\bpicked\b", body) and not (where.get(m.group(1), set()) & spared):
+            bad.append(m.group(1))
+    assert not bad, f"these panels read the picked beats on a click but a press on them lets the pick go: {bad}"

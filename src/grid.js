@@ -2,6 +2,7 @@
 
 import {
   BEATS_PER_BAR, SLOT_CHOICES, filledCount, beatToText, beatFromText, minSlots, segments, markersInBars, spanOf, headOf, slotsInBeats,
+  songLines, pausesAfter,
 } from './model.js';
 
 const DOUBLE_MS = 625;
@@ -59,8 +60,11 @@ export function rhymeName(n) {
 }
 
 export class Grid {
-  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing, onOpen, onPickGroup }) {
+  constructor(root, { onTap, onSelect, onCue, onUnrest, onMarker, onDrop, onMoveMarker, onTrace, onPaint, onSing, onOpen, onPickGroup, onSplit }) {
     this.root = root;
+    this.onSplit = onSplit;
+    this.split = false;    // true while cutting lines: a press after a syllable cuts or joins there
+    this.marks = null;     // while cutting lines: { ends, pauses } (model.songLines, pausesAfter)
     this.onPickGroup = onPickGroup;
     this.onOpen = onOpen;
     this.onPaint = onPaint;
@@ -91,6 +95,12 @@ export class Grid {
       const cell = e.target.closest('.cell');
       if (!cell) return;
       if (this.paint !== null) { e.preventDefault(); this.startPaint(e); return; }
+      if (this.split) {          // never a drag here; Shift-click picks beats (the click handler)
+        e.preventDefault();
+        const slot = e.target.closest('.slot');
+        if (!e.shiftKey && slot && !slot.classList.contains('rest')) this.onSplit(Number(cell.dataset.beat), Number(slot.dataset.k));
+        return;
+      }
       if (this.sing !== null) { e.preventDefault(); this.startSing(e, cell); return; }
       const slot = e.target.closest('.slot') || nearestSlot(cell, e.clientX);
       const r = slot.getBoundingClientRect();
@@ -101,7 +111,7 @@ export class Grid {
     });
     root.addEventListener('click', (e) => {
       if (this.justDragged) { this.justDragged = false; return; }
-      if ((this.paint !== null || this.sing !== null) && e.target.closest('.cell')) return;
+      if ((this.paint !== null || this.sing !== null || (this.split && !e.shiftKey)) && e.target.closest('.cell')) return;
       const tag = e.target.closest('.section-tag');
       if (tag) { this.onMarker(Number(tag.dataset.beat), e.target.closest('.tag-edit') ? 'edit' : 'cue', tag); return; }
       const x = e.target.closest('.rest-x');
@@ -117,11 +127,11 @@ export class Grid {
       const again = this.lastClick && this.lastClick.i === i && now - this.lastClick.at < DOUBLE_MS;
       this.lastClick = again ? null : { i, at: now };
       this.onSelect(i, e);
-      if (again && this.paint === null && this.sing === null && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.onOpen(i);
+      if (again && this.paint === null && this.sing === null && !this.split && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.onOpen(i);
     });
     const open = (e) => {
       const cell = e.target.closest('.cell');
-      if (!cell || this.paint !== null || this.sing !== null) return;
+      if (!cell || this.paint !== null || this.sing !== null || this.split) return;
       e.preventDefault();
       this.onOpen(Number(cell.dataset.beat), e.type === 'contextmenu' ? 'context' : 'click');
     };
@@ -339,6 +349,7 @@ export class Grid {
 
   render(song) {
     this.song = song;
+    this.marks = this.split ? { ends: songLines(song).ends, pauses: pausesAfter(song) } : null;
     this.cells = [];
     this.parts = [];                                      // merged cells over bar lines: one piece per bar
     this.restEls = [];
@@ -550,6 +561,11 @@ export class Grid {
           s.title = tok.r.map(rhymeName).join('、') + ' 組';
         }
         if (isLatin(tok.t) && tok.t.length > 3) s.classList.add('long');
+        if (this.marks) {
+          const key = `${i}:${k}`;
+          s.classList.toggle('line-end', this.marks.ends.has(key));
+          s.classList.toggle('line-hint', !this.marks.ends.has(key) && this.marks.pauses.has(key));
+        }
       }
       surface.append(s);
     });
@@ -593,6 +609,7 @@ export class Grid {
   update(i) {
     const list = this.els(i);
     if (!list.length) return;
+    if (this.split) this.marks = { ends: songLines(this.song).ends, pauses: pausesAfter(this.song) };
     for (const el of list) this.fill(el, this.song.beats[i]);
     if (this.now && this.now.beat === i) this.setNow(this.now, true);
   }

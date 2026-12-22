@@ -1,7 +1,7 @@
 // Rhyme rules: what the playing page counts and how it names it. The presets are the 26 kinds rap
 // shows count (how many syllables, where in the line, how a rhyme links to the last one, how the
 // line ends fall, triplets); the writer can switch any of them off, rename it, change from which
-// count it shows, and add rules of their own. A bar counts as one line until songs mark lines.
+// count it shows, and add rules of their own.
 //
 // A rhyme rule: { id, label, on, from, min, max, pos, link, apart, within }
 //   label   what shows, 「{押}」 standing for the length (雙押); a rhyme shows ×count after it
@@ -12,9 +12,10 @@
 //   apart   for link 'apart': how many lines lie between
 //   within  for link chain / skip: at most this many lines back
 // A line rule (kind 'lines') names how line ends fall: AAAA, AABB, ABAB, ABBA. A rhythm rule (kind
-// 'triplet') counts beats sung as triplets in a row.
+// 'triplet') counts beats sung as triplets in a row. Lines are the song's (songLines): a bar each
+// unless the writer cut or joined them.
 // The first rule that matches names a rhyme; one no rule matches still counts, unseen.
-import { rhymeMembers, rhymeKind, spanOf, headOf, BEATS_PER_BAR } from './model.js';
+import { rhymeMembers, rhymeKind, spanOf, headOf, songLines, BEATS_PER_BAR } from './model.js';
 
 export const POSITIONS = { any: '不限', start: '句首', middle: '句中', end: '句尾', inline: '句內', ends: '首尾' };
 export const LINKS = { any: '不限', chain: '連韻', skip: '跳押', apart: '隔句', cross: '跨句接押', samebeat: '同拍位' };
@@ -134,45 +135,38 @@ export function savedRules(rules) {
   };
 }
 
-const lineOf = (beat) => Math.floor(beat / BEATS_PER_BAR);
+const barOf = (beat) => Math.floor(beat / BEATS_PER_BAR);
 const after = (a, b) => a.beat > b.beat || (a.beat === b.beat && a.slot > b.slot);
 const same = (a, b) => a && b && a.beat === b.beat && a.slot === b.slot;
 
 // Everything about each marked rhyme that a rule can ask about.
 export function rhymeFacts(song) {
   const groups = rhymeMembers(song);
+  const lines = songLines(song);
+  const lineAt = (p) => lines.of.get(`${p.beat}:${p.slot}`);
   const all = [];
-  groups.forEach((members, group) => members.forEach((m, k) => all.push({ ...m, group, k, count: k + 1, total: members.length })));
+  groups.forEach((members, group) => members.forEach((m, k) => all.push({ ...m, group, k, count: k + 1, total: members.length, line: lineAt(m) })));
   all.sort((a, b) => a.beat - b.beat || a.slot - b.slot || a.group - b.group);
-  const first = new Map();   // line → its first sung syllable
-  const last = new Map();    // line → its last sung syllable
-  song.beats.forEach((b, i) => b.slots.forEach((tok, k) => {
-    if (!tok) return;
-    const line = lineOf(i);
-    if (!first.has(line)) first.set(line, { beat: i, slot: k });
-    last.set(line, { beat: i, slot: k });
-  }));
   const at = (p) => p.slot / (song.beats[p.beat]?.slots.length || 1);
   return all.map((m, i) => {
-    const members = groups[m.group];
+    const members = all.filter((o) => o.group === m.group);
     const before = m.k ? members[m.k - 1] : null;
-    const line = lineOf(m.beat);
-    const gap = before ? line - lineOf(before.beat) : null;
-    const startsLine = same(first.get(line), m);
-    const endsLine = same(last.get(line), m.end);
-    const inLine = members.filter((o) => lineOf(o.beat) === line);
+    const line = m.line;
+    const gap = before ? line - before.line : null;
+    const startsLine = same(lines.first.get(line), m);
+    const endsLine = same(lines.last.get(line), m.end);
     return {
       ...m,
-      line,
       gap,
       startsLine,
       endsLine,
-      inline: members.slice(0, m.k).some((o) => lineOf(o.beat) === line),
-      ends: endsLine && inLine.some((o) => o !== members[m.k] && same(first.get(line), o)),
+      inline: members.slice(0, m.k).some((o) => o.line === line),
+      ends: endsLine && members.some((o) => o !== m && o.line === line && same(lines.first.get(line), o)),
       between: before ? all.slice(0, i).some((o) => o.group !== m.group && after(o, before)) : false,
-      noneBetweenLines: before ? !members.some((o) => lineOf(o.beat) > lineOf(before.beat) && lineOf(o.beat) < line) : false,
-      cross: lineOf(m.end.beat) > line,   // runs over the line's end into the next one (side by side, one rhyme)
-      samebeat: before !== null && gap === 1 && before.beat % BEATS_PER_BAR === m.beat % BEATS_PER_BAR && at(before) === at(m),
+      noneBetweenLines: before ? !members.some((o) => o.line > before.line && o.line < line) : false,
+      cross: lineAt(m.end) > line,   // runs over the line's end into the next one (side by side, one rhyme)
+      samebeat: before !== null && barOf(m.beat) - barOf(before.beat) === 1
+        && before.beat % BEATS_PER_BAR === m.beat % BEATS_PER_BAR && at(before) === at(m),
     };
   });
 }

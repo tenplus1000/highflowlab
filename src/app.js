@@ -2,7 +2,7 @@ import {
   newSong, normalizeSong, emptyBeat, locate, beatStart, songEnd, bpmFromName, trackBars, withBars, coverTrack,
   toFourBeatDraft, BEATS_PER_BAR, ROW_CHOICES, secPerBeat, restAt, addRest, removeRest,
   addMarker, renameMarker, removeMarker, insertBeats, moveMarker, stepSyllable, sectionEnd, filledCount, MARKER_PRESETS, parseDraft, importDraft, segments,
-  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, foldStatus, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
+  gridText, applyAgent, beatToText, beatFromText, selectionText, SLOT_CHOICES, minSlots, setSlotCount, keepRhymes, rhymeMembers, toggleLineEnd, setLines, moveRhymeGroup, setSinger, mergeSongs, shiftSlots, regroupBeats, STATUSES, audioKind, foldStatus, removeBeats, mergeBeats, splitBeat, spanOf, headOf,
 } from './model.js';
 import { Transport } from './audio.js';
 import { Water } from './water.js';
@@ -73,6 +73,21 @@ const grid = new Grid($('#grid'), {
   onTrace: (kind, detail) => report(kind, detail),
   onTap: (x, y, s) => water.drop(x, y, s),
   onSelect: (i, e) => {
+    // cutting lines: Shift-clicks pick a stretch in pairs, its start, then its end
+    if (grid.split && e.shiftKey) {
+      // a start only counts while the pick it made is still the pick (anything else that changes
+      // the pick makes a new one)
+      if (splitFrom?.pick !== picked) { picked = new Set([i]); splitFrom = { at: i, pick: picked }; }
+      else {
+        const from = splitFrom.at;
+        picked = new Set();
+        for (let k = Math.min(from, i); k <= Math.max(from, i); k++) if (grid.cells[k]) picked.add(k);
+        splitFrom = null;
+      }
+      anchor = i;
+      syncPicked();
+      return;
+    }
     if (e.shiftKey && anchor !== null) {
       picked = new Set();
       for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (grid.cells[k]) picked.add(k);
@@ -167,7 +182,7 @@ const grid = new Grid($('#grid'), {
     if (r.length === had.length && r.every((g, n) => g === had[n])) return false;
     if (phase === 'start') remember('rhyme');
     const slots = song.beats[i].slots.slice();
-    const next = { t: tok.t, j: tok.j };
+    const { r: _, ...next } = tok;      // everything else on the syllable stays (its line end)
     if (r.length) next.r = r;
     slots[k] = next;
     song.beats[i] = { ...song.beats[i], slots };
@@ -182,6 +197,14 @@ const grid = new Grid($('#grid'), {
     lastPicked = g;
     setPaint(g);
     toast(`吸到 ${rhymeName(g)} 組${groups.length > 1 ? `（這個字在 ${groups.map(rhymeName).join('、')} 組，再吸一次換下一組）` : ''}`);
+  },
+  // cutting lines: a press on a syllable cuts the line after it, or joins it to the next
+  onSplit: (i, k) => {
+    remember('lines');
+    song = toggleLineEnd(song, i, k);
+    grid.song = song;
+    grid.update(i);
+    changed(false);
   },
   onSing: (i, value, phase) => {
     if (phase === 'end') { changed(false); return true; }
@@ -727,7 +750,8 @@ function closeEditor() {
 
 document.addEventListener('pointerdown', (e) => {
   if (editor.isOpen && !e.target.closest('#editor') && !e.target.closest('.cell')) closeEditor();
-  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot, #magic, #dock') && picked.size) { picked = new Set(); syncPicked(); }
+  // a press anywhere else lets go of the picked beats, except in what acts on them (.keeps-pick)
+  if (!e.target.closest('.cell, #editor, .grid-foot, .toast, #agent-win, #agent-dot, #magic, #dock, .keeps-pick') && picked.size) { picked = new Set(); syncPicked(); }
 });
 
 // ---------- render & save ----------
@@ -1111,6 +1135,39 @@ function floatBar(bar, spacer, on) {
   if (on && !spacer.style.height) spacer.style.height = `${bar.offsetHeight + 10}px`;
   if (!on) spacer.style.height = '';
 }
+
+// ---------- cutting lines ----------
+// Where each line (sentence) ends, for the rhyme rules: a bar each until the writer cuts or joins.
+// While on, every line end shows as a short bar after its syllable and a pause as a faint one;
+// pressing a syllable cuts or joins there, and a stretch (Shift-picked beats, or the whole song)
+// can be set to lines of 2, 4 or 8 beats at once.
+let splitFrom = null;    // while cutting lines: { at, pick } — the start of the stretch being Shift-picked and the pick it made
+function setSplit(on) {
+  if (on) { if (paintOpen) setPaint(null); if (grid.sing !== null) setSing(null); closeEditor(); }
+  splitFrom = null;
+  grid.split = on;
+  document.body.classList.toggle('splitting', on);
+  $('#dock [data-do="split"]').classList.toggle('on', on);
+  const bar = $('#split-bar');
+  bar.hidden = !on;
+  if (on) placeFloat(bar); else clearFloat(bar);
+  renderGrid();
+}
+$('#split-bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'split-done') { setSplit(false); return; }
+  const n = Number(b.dataset.n);
+  const range = picked.size ? [Math.min(...picked), Math.max(...picked)] : [0, song.beats.length - 1];
+  splitFrom = null;       // used: the next Shift-click starts a new stretch
+  remember('lines');
+  song = setLines(song, range[0], range[1], n);
+  changed();
+  toast(`${picked.size ? '選的這段' : '整首'}${n ? `改成每 ${n} 拍一句` : '回到一小節一句'}`);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && grid.split && !e.target.closest?.('input, textarea')) setSplit(false);
+});
 
 // value: a group, 'erase', 'none' (palette out but cells click as usual), or null (palette back).
 let paintOpen = false;
@@ -2776,7 +2833,7 @@ function setRules(rules) {
   }).catch(() => toast('押法規則沒存到：連不到寫歌器的伺服器'));
 }
 function showRules() {
-  openRules($('#rules'), rhymeRules, setRules, async (text) => (await choiceBox(text, [{ key: 'no', text: '取消' }, { key: 'yes', text: '確定', primary: true }])) === 'yes');
+  openRules($('#rules'), rhymeRules, setRules, async (text) => (await choiceBox(text, [{ key: 'no', text: '取消' }, { key: 'yes', text: '確定', primary: true }])) === 'yes', () => setSplit(true));
 }
 
 async function loadPeople() {
@@ -3291,7 +3348,8 @@ const POP_WIDTH = 140;
 function keepClear() {
   let left = 0;
   let right = 0;
-  for (const el of narrow.matches ? [$('#rhyme-bar'), $('#singer-bar')] : [$('#dock'), $('#rhyme-bar'), $('#singer-bar')]) {
+  // (under 700px the line-cutting bar lies across the bottom, above the dock: it pushes nothing)
+  for (const el of narrow.matches ? [$('#rhyme-bar'), $('#singer-bar')] : [$('#dock'), $('#rhyme-bar'), $('#singer-bar'), $('#split-bar')]) {
     if (getComputedStyle(el).position !== 'fixed') continue;
     const r = el.getBoundingClientRect();
     if (!r.width) continue;
@@ -3317,6 +3375,7 @@ dock.addEventListener('click', (e) => {
   const what = b.dataset.do;
   if (what === 'fold') { dock.classList.toggle('open'); return; }
   if (what === 'rules') { showRules(); return; }
+  if (what === 'split') { setSplit(!grid.split); return; }
   if (what === 'rhyme') setPaint(paintOpen ? null : 'none');
   if (what === 'singer') {
     if (grid.sing !== null) setSing(null);

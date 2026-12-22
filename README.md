@@ -42,6 +42,11 @@ and the grid lights up as it plays, so the same page is your notebook and your k
   names a rhyme; switch any off, rename it, show it only from a given count, reorder, or add your
   own (syllables, place, link, lines apart, from which count, the name shown). Kept for every song
   in `<folder>/rhyme-rules.json`
+- Lines (分句 in the dock): the rhyme rules go by lines, a bar each until you cut one. Press a
+  syllable to end a line after it (or to take away the line end a bar line gives), set a stretch
+  to lines of 2, 4 or 8 beats, and see a pause as a hint. Line ends are kept on the syllables, so
+  they move with the words and do not change with how many beats a row shows; a bar of rests is
+  no line
 - Export the bar-per-line draft; save / open songs as `.hfl.json`
 
 ## Run it
