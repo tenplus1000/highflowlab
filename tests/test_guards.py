@@ -252,3 +252,16 @@ def test_panels_that_use_the_picked_beats_keep_them():
         if m and re.search(r"\bpicked\b", body) and not (where.get(m.group(1), set()) & spared):
             bad.append(m.group(1))
     assert not bad, f"these panels read the picked beats on a click but a press on them lets the pick go: {bad}"
+
+
+def test_water_motion_does_not_restart_a_css_transition_each_frame():
+    # Water.bob moves many surfaces on every frame. Transitioning that same property
+    # makes the browser rebuild compositing layers continuously during playback.
+    css = source(ROOT / "styles.css")
+    surface = re.search(r"^\.surface\s*\{([^}]*)\}", css, re.M).group(1)
+    motion = re.findall(r"([\w-]+)\s*:[^;]*var\(--bob\)", surface)
+    assert motion, "the surface should still move with the ripples"
+    transitions = re.findall(r"\btransition(?:-property)?\s*:\s*([^;]+)", surface)
+    for value in transitions:
+        for prop in [*motion, "all"]:
+            assert not re.search(rf"\b{prop}\b", value), f"water motion would restart {prop} transitions"

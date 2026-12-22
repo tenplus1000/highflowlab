@@ -302,6 +302,8 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
   padding: 4px 4px 12px;
   margin: -4px -4px -12px;
 }
+/* Keep the repaint from bobbing cells local to their row while playing. */
+body.playing .bars { will-change: transform; }
 .bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(46px, 1fr));
@@ -340,7 +342,9 @@ input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
     inset 0 -1px 0 rgba(0, 0, 0, 0.3),
     0 var(--depth) 0 color-mix(in oklab, var(--tone), black 48%),
     0 calc(var(--depth) + 7px) 14px -6px rgba(0, 0, 0, 0.65);
-  transform: translateY(calc(var(--bob) + var(--press)));
+  /* Water.bob already animates each frame. Only a press should start a transform transition. */
+  translate: 0 var(--bob);
+  transform: translateY(var(--press));
   transition: transform 0.09s ease-out, box-shadow 0.09s ease-out;
   overflow: hidden;
 }
