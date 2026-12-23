@@ -202,8 +202,12 @@ export function labelOf(rule, n) {
 // place among the group's rhymes) and shows once its first syllable has been sung: the cue's place
 // is the slot right after that syllable. Cue: { beat, slot, end, key, label, count, tail, rule,
 // last } — key tells the rows apart (a group's number, 'lines', 'triplet'); tail replaces ×count
-// when set (一韻到底 · 5 句); end is where the counted part's last syllable is; last when no later
-// cue shares the key, so its row can fade once end is sung.
+// when set (一韻到底 · 5 句); end is where the counted part's last syllable is; last when no cue on
+// the same key comes within FADE_BEATS after end, so its row fades once end is sung (a group that
+// comes back later pops up again and goes on counting).
+// A row stays up while its next cue comes within two bars; a longer gap and it fades.
+export const FADE_BEATS = 2 * BEATS_PER_BAR;
+
 export function rhymeCues(song, rules = useRules(null)) {
   const cues = [];
   const facts = rhymeFacts(song);
@@ -214,10 +218,11 @@ export function rhymeCues(song, rules = useRules(null)) {
   lineCues(song, facts, rules, cues);
   tripletCues(song, rules, cues);
   cues.sort((a, b) => a.beat - b.beat || a.slot - b.slot);
-  const seen = new Set();
+  const next = new Map();      // key → the beat of the next cue on it
   for (let i = cues.length - 1; i >= 0; i--) {
-    cues[i].last = !seen.has(cues[i].key);
-    seen.add(cues[i].key);
+    const after = next.get(cues[i].key);
+    cues[i].last = after === undefined || after - cues[i].end.beat > FADE_BEATS;
+    next.set(cues[i].key, cues[i].beat);
   }
   return cues;
 }

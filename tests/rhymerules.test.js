@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newSong, beatFromText, emptyBeat } from '../src/model.js';
-import { PRESETS, useRules, savedRules, cleanRule, rhymeFacts, matches, rhymeCues, labelOf } from '../src/rhymerules.js';
+import { PRESETS, useRules, savedRules, cleanRule, rhymeFacts, matches, rhymeCues, labelOf, FADE_BEATS } from '../src/rhymerules.js';
 import { describe } from '../src/rulesui.js';
 
 // A song from beat texts, four beats to a bar (a bar is a line); '' is one unmarked syllable (a
@@ -142,7 +142,7 @@ test('cues: counted on the group from ×1 once the first syllable is sung, named
   assert.deepEqual(rhymeCues(s).map((c) => [c.beat, c.slot, c.key, c.label, c.count, c.last]), [
     [1, 1, 0, '句中雙押', 1, false],
     [3, 1, 0, '句內雙押', 2, false],
-    [4, 1, 1, '句首雙押', 1, false],
+    [4, 1, 1, '句首雙押', 1, true],      // its next one (時光) is more than two bars on: fades between
     [7, 1, 0, '跳押雙押', 3, true],
     [13, 1, 1, '隔句雙押', 2, true],
   ]);
@@ -180,4 +180,16 @@ test('the rules window reads a rule back in words', () => {
   assert.equal(describe(cleanRule({ id: 'U2', pos: 'start', link: 'skip', within: 0 })), '句首・跳押（同一句）');
   assert.equal(describe(cleanRule({ id: 'U3', kind: 'lines', shape: 'ABBA' })), '四句句尾 ABBA');
   assert.equal(describe(cleanRule({ id: 'U4' })), '每一次押韻');
+});
+
+test('a row fades when its next rhyme is more than two bars away, and comes back counting on', () => {
+  // group 0 in bars 1, 2, then again in bar 6 (three bars of other words between)
+  const s = song('多少', '', '', '', '說好', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '缺少', '', '', '');
+  mark(s, 0, 0); mark(s, 4, 0); mark(s, 20, 0);
+  assert.equal(FADE_BEATS, 8);
+  assert.deepEqual(rhymeCues(s).filter((c) => c.key === 0).map((c) => [c.beat, c.count, c.last]), [
+    [0, 1, false],   // the next one is a bar later: stays up
+    [4, 2, true],    // the next one is four bars later: fades after this
+    [20, 3, true],   // pops up again as ×3
+  ]);
 });
